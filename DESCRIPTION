@@ -1,6 +1,6 @@
 Package: divpatterns
 Title: Patterns of Protein Evolutionary Divergence
-Version: 0.1.0
+Version: 0.2.0
 Authors@R: c(
     person("Julian", "Echave", , "jechave@unsam.edu.ar", role = c("aut", "cre"),
            comment = c(ORCID = "0000-0003-0678-5593")),

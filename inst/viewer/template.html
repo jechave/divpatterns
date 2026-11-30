@@ -645,7 +645,7 @@ __3DMOL__
     if (cell.j < 0) {
       tip.textContent = k === REF
         ? s.id + " (reference)"
-        : s.id + " · identity " + s.identity.toFixed(2) + " · core " + s.core + " of " + s.shared + " residues";
+        : s.id + " · identity " + s.identity.toFixed(2) + " · TM-score " + s.tm.toFixed(2) + " over " + s.shared + " shared residues";
       setMark(-1, k);
     } else {
       const a = grid.columns[cell.j];

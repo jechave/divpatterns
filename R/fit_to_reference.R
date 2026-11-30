@@ -1,35 +1,54 @@
 #' Superpose each homolog on a reference
 #'
-#' Fits each structure of a family onto the reference on its own pair core,
-#' and gives the distance from each homolog's Calpha to the reference's Calpha
-#' in the same alignment column.
+#' Fits each structure of a family onto the reference by the TM-score
+#' superposition, and gives the distance from each homolog's Calpha to the
+#' reference's Calpha in the same alignment column.
 #'
-#' The pair core of a homolog: fit it onto the reference on all the residues
-#' both have, drop the residue furthest from its counterpart, and refit, until
-#' every remaining residue lies within `cutoff` or `min_core` residues remain.
-#' The homolog is then fitted on its core, and distances are given at every
-#' residue both have. Fits are least-squares superpositions of Calpha atoms,
-#' without weights.
+#' The fit of a homolog uses the residues it shares with the reference, those
+#' in the same alignment columns. Of the superpositions tried, it keeps the one
+#' with the largest TM-score (Zhang and Skolnick 2004): the sum over the `L`
+#' shared residues of `1 / (1 + (d / d0)^2)`, divided by `L`, where `d` is the
+#' distance between a residue's Calpha and its counterpart's, and
+#' `d0 = 1.24 (L - 15)^(1/3) - 1.8` Angstrom (0.5 when `L` is 21 or less, or
+#' when the formula gives less). A residue far from its counterpart adds little
+#' to the score, so the fit is not pulled by divergent segments.
+#'
+#' The superpositions tried are those of the TM-score program, as US-align
+#' (Zhang et al. 2022) searches them when the residue correspondence is given
+#' (option `-TMscore 1`): a least-squares fit on every fragment of `L`, `L/2`,
+#' `L/4`, ... down to 4 consecutive shared residues, each followed by up to 20
+#' least-squares refits on the residues that lie close after the previous fit.
+#' The fit and the TM-score are those US-align gives, with the TM-score
+#' normalised by the number of shared residues.
+#'
+#' Distances are given at every residue both structures have.
+#'
+#' @references
+#' Zhang Y, Skolnick J (2004). Scoring function for automated assessment of
+#' protein structure template quality. *Proteins* 57: 702-710.
+#'
+#' Zhang C, Shine M, Pyle AM, Zhang Y (2022). US-align: universal structure
+#' alignments of proteins, nucleic acids, and macromolecular complexes.
+#' *Nature Methods* 19: 1109-1115.
 #'
 #' @param family A family from [read_family()].
 #' @param reference The reference structure, by its position in the alignment
 #'   or by its identifier.
-#' @param cutoff Core cutoff, in Angstrom.
-#' @param min_core Smallest core, in residues.
+#' @param min_shared The least number of residues a homolog must share with
+#'   the reference; a homolog sharing fewer is an error. The default, 22, is
+#'   the shortest length at which the TM-score's formula for `d0` applies;
+#'   below it, `d0` is set to 0.5 Angstrom.
 #'
 #' @return A list of class `divpatterns_fit`. Entries with one value per
-#'   structure are in the order of the alignment, and are `NA` (or `NULL`) for
-#'   the reference.
+#'   structure are in the order of the alignment, and are `NA` for the
+#'   reference.
 #'   - `family`: the family, with the coordinates of each homolog moved by its
 #'     fit. The reference does not move.
 #'   - `reference`: the position of the reference in the alignment.
 #'   - `d2`: squared distance from each structure's Calpha to the reference's,
 #'     in square Angstrom: one row per structure, one column per alignment
 #'     column, `NA` where either has a gap, and in the reference's row.
-#'   - `core`: for each structure, the alignment columns of its core.
-#'   - `reached`: for each structure, whether every core residue lies within
-#'     `cutoff`.
-#'   - `cutoff`, `min_core`: as given.
+#'   - `tm`: for each structure, the TM-score of its fit.
 #'
 #' @seealso [read_family()], [view_family()]
 #' @export
@@ -37,7 +56,7 @@
 #' \dontrun{
 #' fit <- fit_to_reference(family, reference = "1abc_A")
 #' }
-fit_to_reference <- function(family, reference = 1, cutoff = 1.2, min_core = 15) {
+fit_to_reference <- function(family, reference = 1, min_shared = 22) {
   if (!inherits(family, "divpatterns_family")) {
     stop("`family` must come from `read_family()`.", call. = FALSE)
   }
@@ -49,48 +68,41 @@ fit_to_reference <- function(family, reference = 1, cutoff = 1.2, min_core = 15)
   if (length(reference) != 1 || is.na(reference) || !(reference %in% seq_len(n_structures))) {
     stop("`reference` must be one structure of the family, by position or identifier.", call. = FALSE)
   }
-  if (!is.numeric(cutoff) || length(cutoff) != 1 || !(cutoff > 0)) {
-    stop("`cutoff` must be a positive number.", call. = FALSE)
-  }
-  if (!is.numeric(min_core) || length(min_core) != 1 || !(min_core >= 3)) {
-    stop("`min_core` must be at least 3.", call. = FALSE)
+  if (!is.numeric(min_shared) || length(min_shared) != 1 || is.na(min_shared) || min_shared != round(min_shared) || min_shared < 4) {
+    stop("`min_shared` must be a whole number, at least 4.", call. = FALSE)
   }
 
   n_columns <- ncol(family$alignment)
   fixed <- family$ca[reference, , ] # 3 x columns
   d2 <- matrix(NA_real_, n_structures, n_columns)
-  core <- vector("list", n_structures)
-  reached <- rep(NA, n_structures)
+  tm <- rep(NA_real_, n_structures)
   fitted <- family
 
   for (k in seq_len(n_structures)) {
     if (k == reference) next
     mobile <- family$ca[k, , ]
     shared <- which(!is.na(fixed[1, ]) & !is.na(mobile[1, ]))
-    if (length(shared) <= min_core) {
-      stop(sprintf("%s shares %d residues with the reference; more than %d are needed.", family$id[k], length(shared), min_core), call. = FALSE)
+    if (length(shared) < min_shared) {
+      stop(sprintf("%s shares %d residues with the reference; at least %d are needed.", family$id[k], length(shared), min_shared), call. = FALSE)
     }
 
-    # the core, and the fit on it
-    keep <- pair_core(fixed[, shared], mobile[, shared], cutoff, min_core)
-    core[[k]] <- shared[keep]
-    fit <- kabsch(fixed[, core[[k]]], mobile[, core[[k]]])
+    best <- tm_superpose(fixed[, shared], mobile[, shared])
+    tm[k] <- best$tm
 
     # move every atom of the homolog by that fit
     for (atom in c("ca", "n", "c", "o")) {
       xyz <- family[[atom]][k, , ]
       present <- which(!is.na(xyz[1, ]))
-      xyz[, present] <- apply_fit(fit, xyz[, present, drop = FALSE])
+      xyz[, present] <- apply_fit(best$fit, xyz[, present, drop = FALSE])
       fitted[[atom]][k, , ] <- xyz
     }
 
     moved <- fitted$ca[k, , ]
     d2[k, shared] <- colSums((fixed[, shared] - moved[, shared])^2)
-    reached[k] <- max(sqrt(d2[k, core[[k]]])) <= cutoff
   }
 
   structure(
-    list(family = fitted, reference = reference, d2 = d2, core = core, reached = reached, cutoff = cutoff, min_core = min_core),
+    list(family = fitted, reference = reference, d2 = d2, tm = tm),
     class = "divpatterns_fit"
   )
 }
@@ -99,14 +111,10 @@ fit_to_reference <- function(family, reference = 1, cutoff = 1.2, min_core = 15)
 print.divpatterns_fit <- function(x, ...) {
   homologs <- setdiff(seq_along(x$family$id), x$reference)
   cat(sprintf(
-    "<divpatterns_fit> %d homologs fitted onto %s (pair cores within %g A, at least %d residues)\n",
-    length(homologs), x$family$id[x$reference], x$cutoff, x$min_core
+    "<divpatterns_fit> %d homologs fitted onto %s by TM-score superposition\n",
+    length(homologs), x$family$id[x$reference]
   ))
-  cat(sprintf("  core sizes: %s\n", paste(range(lengths(x$core[homologs])), collapse = " to ")))
-  missed <- homologs[!x$reached[homologs]]
-  if (length(missed) > 0) {
-    cat(sprintf("  cutoff not reached by: %s\n", paste(x$family$id[missed], collapse = ", ")))
-  }
+  cat(sprintf("  TM-scores: %s\n", paste(sprintf("%.2f", range(x$tm[homologs])), collapse = " to ")))
   invisible(x)
 }
 
@@ -123,18 +131,4 @@ kabsch <- function(fixed, mobile) {
 # Move coordinates `x` (3 x n) by a fit from kabsch().
 apply_fit <- function(fit, x) {
   fit$rotation %*% (x - fit$mobile_centre) + fit$fixed_centre
-}
-
-# The pair core: the positions (columns of `fixed` and `mobile`) kept after dropping the furthest residue,
-# one at a time, until all lie within `cutoff` or `min_core` remain.
-pair_core <- function(fixed, mobile, cutoff, min_core) {
-  keep <- seq_len(ncol(fixed))
-  repeat {
-    fit <- kabsch(fixed[, keep], mobile[, keep])
-    distance <- sqrt(colSums((fixed[, keep] - apply_fit(fit, mobile[, keep]))^2))
-    if (max(distance) <= cutoff || length(keep) <= min_core) {
-      return(keep)
-    }
-    keep <- keep[-which.max(distance)]
-  }
 }

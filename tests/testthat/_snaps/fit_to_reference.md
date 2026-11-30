@@ -1,10 +1,10 @@
 # homologs sharing too few residues with the reference are an error
 
     Code
-      fit_to_reference(as_family(list(ref, ref, short), c("ref", "full", "short")))
+      fit_to_reference(family)
     Condition
       Error:
-      ! short shares 10 residues with the reference; more than 15 are needed.
+      ! short shares 21 residues with the reference; at least 22 are needed.
 
 # bad arguments are errors
 
@@ -33,8 +33,16 @@
 ---
 
     Code
-      fit_to_reference(family, cutoff = -1)
+      fit_to_reference(family, min_shared = 3)
     Condition
       Error:
-      ! `cutoff` must be a positive number.
+      ! `min_shared` must be a whole number, at least 4.
+
+---
+
+    Code
+      fit_to_reference(family, min_shared = 22.5)
+    Condition
+      Error:
+      ! `min_shared` must be a whole number, at least 4.
 

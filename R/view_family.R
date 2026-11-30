@@ -121,7 +121,7 @@ page_data <- function(fit) {
     if (k != ref) {
       both <- family$alignment[ref, ] != "-" & family$alignment[k, ] != "-"
       s$identity <- jsonlite::unbox(round(mean(family$alignment[ref, both] == family$alignment[k, both]), 3))
-      s$core <- jsonlite::unbox(length(fit$core[[k]]))
+      s$tm <- jsonlite::unbox(round(fit$tm[k], 3))
       s$shared <- jsonlite::unbox(sum(both))
       s$mean_lrmsd <- jsonlite::unbox(round(mean_lrmsd[[family$id[k]]], 4))
     }

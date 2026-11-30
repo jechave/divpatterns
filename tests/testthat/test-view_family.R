@@ -12,7 +12,7 @@ test_that("the page holds the structures, their distances and the row order", {
   expect_equal(vapply(d$structures, \(s) s$id, ""), c("ref", "h1", "h2"))
 
   ref <- d$structures[[1]]
-  expect_null(ref$core)
+  expect_null(ref$tm)
   expect_equal(unlist(ref$letter), fit$family$alignment[1, ])
   expect_equal(num(ref$resno), fit$family$resno[1, ])
 
@@ -20,7 +20,7 @@ test_that("the page holds the structures, their distances and the row order", {
   expect_equal(num(h2$distance), round(sqrt(fit$d2[3, ]), 3))
   expect_equal(num(h2$distance)[28:32], rep(4, 5), tolerance = 1e-3)
   expect_null(h2$distance[[21]])
-  expect_equal(h2$core, length(fit$core[[3]]))
+  expect_equal(h2$tm, round(fit$tm[3], 3))
   expect_equal(h2$shared, 30)
   expect_equal(sum(!vapply(h2$n, is.null, TRUE)), 0)
   expect_equal(num(h2$ca[[32]]), round(fit$family$ca[3, , 32], 3))

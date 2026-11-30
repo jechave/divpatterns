@@ -3,29 +3,53 @@ test_that("a rigid copy superposes exactly, on every residue", {
   copy <- rotation(0.4, -1.2, 2) %*% ref + c(10, -4, 7)
   fit <- fit_to_reference(as_family(list(ref, copy)))
   expect_lt(max(fit$d2[2, ]), 1e-20)
-  expect_equal(fit$core[[2]], 1:40)
-  expect_equal(fit$reached[2], TRUE)
+  expect_equal(fit$tm[2], 1)
   expect_equal(fit$family$ca[2, , ], ref, tolerance = 1e-10)
   expect_identical(fit$family$ca[1, , ], ref)
 })
 
-test_that("the reference has no distances, core or flag", {
+test_that("the reference has no distances and no TM-score", {
   ref <- helix(40)
   fit <- fit_to_reference(as_family(list(ref, ref + 1, ref - 1)), reference = 2)
   expect_equal(is.na(fit$d2[2, ]), rep(TRUE, 40))
-  expect_null(fit$core[[2]])
-  expect_equal(fit$reached, c(TRUE, NA, TRUE))
+  expect_equal(fit$tm, c(1, NA, 1))
 })
 
-test_that("a displaced segment is left out of the core and keeps its displacement", {
+test_that("a displaced segment keeps its displacement, and the TM-score is the formula's", {
   ref <- helix(40)
   moved <- ref
   moved[1, 36:40] <- moved[1, 36:40] + 5
   homolog <- rotation(1, 0.3, -0.5) %*% moved + c(-2, 3, 1)
   fit <- fit_to_reference(as_family(list(ref, homolog)))
-  expect_equal(fit$core[[2]], 1:35)
   expect_equal(fit$d2[2, 1:35], rep(0, 35), tolerance = 1e-10)
   expect_equal(fit$d2[2, 36:40], rep(25, 5), tolerance = 1e-10)
+  d0 <- 1.24 * (40 - 15)^(1 / 3) - 1.8
+  expect_equal(fit$tm[2], (35 + 5 / (1 + 25 / d0^2)) / 40)
+})
+
+test_that("d0 follows the TM-score formula, with 0.5 at 21 residues or fewer", {
+  expect_equal(tm_d0(21), 0.5)
+  expect_equal(tm_d0(22), 1.24 * 7^(1 / 3) - 1.8)
+  expect_equal(tm_d0(300), 1.24 * 285^(1 / 3) - 1.8)
+})
+
+test_that("the search starts from fragments of n, n/2, n/4, ... residues, ending at 4", {
+  expect_equal(fragment_lengths(1000), c(1000, 500, 250, 125, 62, 4))
+  expect_equal(fragment_lengths(100), c(100, 50, 25, 12, 6, 4))
+  expect_equal(fragment_lengths(40), c(40, 20, 10, 5, 4))
+  expect_equal(fragment_lengths(9), c(9, 4))
+  expect_equal(fragment_lengths(4), 4)
+})
+
+# Pairs of AlphaFold DB models (CC-BY 4.0) from Mathilde's families, made by dev/usalign_fixture.R. In the first
+# two, the greedy core search that fit_to_reference() used before 0.2.0 ended on a core of 17 and 18 residues.
+test_that("the fit and the TM-score are those of US-align", {
+  for (p in readRDS(test_path("fixtures", "usalign_pairs.rds"))) {
+    fit <- fit_to_reference(as_family(list(p$fixed, p$mobile)))
+    moved_by_usalign <- p$rotation %*% p$mobile + p$translation
+    expect_lt(max(abs(fit$family$ca[2, , ] - moved_by_usalign)), 1e-6)
+    expect_equal(round(fit$tm[2], 4), p$tm)
+  }
 })
 
 test_that("distances are NA exactly where either structure has a gap", {
@@ -46,20 +70,11 @@ test_that("the reference can be given by identifier or by any position", {
   b <- fit_to_reference(as_family(list(homolog, ref), c("hom", "ref")), reference = "ref")
   expect_equal(b$reference, 2)
   expect_equal(b$d2[1, ], a$d2[2, ])
-  expect_equal(b$core[[1]], a$core[[2]])
-})
-
-test_that("when no core reaches the cutoff, the smallest core is kept and flagged", {
-  set.seed(1)
-  ref <- helix(40)
-  noisy <- ref + matrix(rnorm(120, sd = 3), 3)
-  fit <- fit_to_reference(as_family(list(ref, noisy)), min_core = 15)
-  expect_length(fit$core[[2]], 15)
-  expect_equal(fit$reached[2], FALSE)
+  expect_equal(b$tm[1], a$tm[2])
 })
 
 test_that("backbone atoms move with their Calpha", {
-  ref <- helix(20)
+  ref <- helix(30)
   r <- rotation(0.9, -0.4, 0.6)
   homolog <- r %*% ref + c(3, 3, 3)
   family <- as_family(list(ref, homolog))
@@ -74,8 +89,11 @@ test_that("backbone atoms move with their Calpha", {
 test_that("homologs sharing too few residues with the reference are an error", {
   ref <- helix(40)
   short <- ref
-  short[, 11:40] <- NA
-  expect_snapshot(fit_to_reference(as_family(list(ref, ref, short), c("ref", "full", "short"))), error = TRUE)
+  short[, 22:40] <- NA
+  family <- as_family(list(ref, ref, short), c("ref", "full", "short"))
+  expect_snapshot(fit_to_reference(family), error = TRUE)
+  fit <- fit_to_reference(family, min_shared = 21)
+  expect_equal(sum(!is.na(fit$d2[3, ])), 21)
 })
 
 test_that("bad arguments are errors", {
@@ -83,5 +101,6 @@ test_that("bad arguments are errors", {
   expect_snapshot(fit_to_reference(list(ca = 1)), error = TRUE)
   expect_snapshot(fit_to_reference(family, reference = "nope"), error = TRUE)
   expect_snapshot(fit_to_reference(family, reference = 3), error = TRUE)
-  expect_snapshot(fit_to_reference(family, cutoff = -1), error = TRUE)
+  expect_snapshot(fit_to_reference(family, min_shared = 3), error = TRUE)
+  expect_snapshot(fit_to_reference(family, min_shared = 22.5), error = TRUE)
 })

@@ -4,7 +4,7 @@
 \alias{fit_to_reference}
 \title{Superpose each homolog on a reference}
 \usage{
-fit_to_reference(family, reference = 1, cutoff = 1.2, min_core = 15)
+fit_to_reference(family, reference = 1, min_shared = 22)
 }
 \arguments{
 \item{family}{A family from \code{\link[=read_family]{read_family()}}.}
@@ -12,14 +12,15 @@ fit_to_reference(family, reference = 1, cutoff = 1.2, min_core = 15)
 \item{reference}{The reference structure, by its position in the alignment
 or by its identifier.}
 
-\item{cutoff}{Core cutoff, in Angstrom.}
-
-\item{min_core}{Smallest core, in residues.}
+\item{min_shared}{The least number of residues a homolog must share with
+the reference; a homolog sharing fewer is an error. The default, 22, is
+the shortest length at which the TM-score's formula for \code{d0} applies;
+below it, \code{d0} is set to 0.5 Angstrom.}
 }
 \value{
 A list of class \code{divpatterns_fit}. Entries with one value per
-structure are in the order of the alignment, and are \code{NA} (or \code{NULL}) for
-the reference.
+structure are in the order of the alignment, and are \code{NA} for the
+reference.
 \itemize{
 \item \code{family}: the family, with the coordinates of each homolog moved by its
 fit. The reference does not move.
@@ -27,29 +28,46 @@ fit. The reference does not move.
 \item \code{d2}: squared distance from each structure's Calpha to the reference's,
 in square Angstrom: one row per structure, one column per alignment
 column, \code{NA} where either has a gap, and in the reference's row.
-\item \code{core}: for each structure, the alignment columns of its core.
-\item \code{reached}: for each structure, whether every core residue lies within
-\code{cutoff}.
-\item \code{cutoff}, \code{min_core}: as given.
+\item \code{tm}: for each structure, the TM-score of its fit.
 }
 }
 \description{
-Fits each structure of a family onto the reference on its own pair core,
-and gives the distance from each homolog's Calpha to the reference's Calpha
-in the same alignment column.
+Fits each structure of a family onto the reference by the TM-score
+superposition, and gives the distance from each homolog's Calpha to the
+reference's Calpha in the same alignment column.
 }
 \details{
-The pair core of a homolog: fit it onto the reference on all the residues
-both have, drop the residue furthest from its counterpart, and refit, until
-every remaining residue lies within \code{cutoff} or \code{min_core} residues remain.
-The homolog is then fitted on its core, and distances are given at every
-residue both have. Fits are least-squares superpositions of Calpha atoms,
-without weights.
+The fit of a homolog uses the residues it shares with the reference, those
+in the same alignment columns. Of the superpositions tried, it keeps the one
+with the largest TM-score (Zhang and Skolnick 2004): the sum over the \code{L}
+shared residues of \code{1 / (1 + (d / d0)^2)}, divided by \code{L}, where \code{d} is the
+distance between a residue's Calpha and its counterpart's, and
+\code{d0 = 1.24 (L - 15)^(1/3) - 1.8} Angstrom (0.5 when \code{L} is 21 or less, or
+when the formula gives less). A residue far from its counterpart adds little
+to the score, so the fit is not pulled by divergent segments.
+
+The superpositions tried are those of the TM-score program, as US-align
+(Zhang et al. 2022) searches them when the residue correspondence is given
+(option \verb{-TMscore 1}): a least-squares fit on every fragment of \code{L}, \code{L/2},
+\code{L/4}, ... down to 4 consecutive shared residues, each followed by up to 20
+least-squares refits on the residues that lie close after the previous fit.
+The fit and the TM-score are those US-align gives, with the TM-score
+normalised by the number of shared residues.
+
+Distances are given at every residue both structures have.
 }
 \examples{
 \dontrun{
 fit <- fit_to_reference(family, reference = "1abc_A")
 }
+}
+\references{
+Zhang Y, Skolnick J (2004). Scoring function for automated assessment of
+protein structure template quality. \emph{Proteins} 57: 702-710.
+
+Zhang C, Shine M, Pyle AM, Zhang Y (2022). US-align: universal structure
+alignments of proteins, nucleic acids, and macromolecular complexes.
+\emph{Nature Methods} 19: 1109-1115.
 }
 \seealso{
 \code{\link[=read_family]{read_family()}}, \code{\link[=view_family]{view_family()}}

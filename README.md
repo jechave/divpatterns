@@ -40,8 +40,8 @@ view_family(fit, title = "My family")
 `read_family()` places every residue of every structure in its alignment
 column.
 
-`fit_to_reference()` superposes each homolog on the reference on its own pair
-core (residues within 1.2 Å after pruning) and gives each homolog's distance to
+`fit_to_reference()` superposes each homolog on the reference by the TM-score
+superposition, on the residues they share, and gives each homolog's distance to
 the reference at every alignment column.
 
 `view_family()` writes one HTML file and opens it. The matrix of distances to
