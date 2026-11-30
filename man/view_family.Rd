@@ -38,10 +38,10 @@ distances below 0.001 Angstrom count as 0.001).
 
 Under the matrix, a profile plot shows, at each column, the lrmsd (or
 nlrmsd) of each homolog shown in 3D, and their average: the log of the
-root-mean-square distance (for nlrmsd, of the distance divided by the
-homolog's geometric mean distance) over the homologs shown that have a value
-there, drawn where there are at least 3. The average is computed in the page
-for display; it is not a definition of a family profile.
+root-mean-square distance over the homologs shown that have a value there,
+drawn where there are at least 3; for nlrmsd, that average minus its mean
+over the columns where it is drawn. The average is computed in the page for
+display; it is not a definition of a family profile.
 
 If the residue properties given to \code{\link[=read_family]{read_family()}} include one named
 \code{plddt}, a mask can be set at pLDDT 50, 70, 80 or 90: a homolog's cell is

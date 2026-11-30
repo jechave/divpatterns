@@ -76,6 +76,7 @@ left out of the profile plot. The mask does not change the fit.
 Under the matrix, in the same columns, a plot shows the lrmsd (or nlrmsd) of
 each homolog shown in 3D as a thin line, and their average as a thick line: the
 log of the root-mean-square distance over the homologs shown with a value at
-the column, where there are at least 3. Bars under it count those homologs. The
-average is computed in the page for display; it is not a definition of a family
-profile.
+the column, where there are at least 3 (for nlrmsd, that average minus its
+mean over the columns where it is drawn). Bars under it count those homologs.
+The average is computed in the page for display; it is not a definition of a
+family profile.

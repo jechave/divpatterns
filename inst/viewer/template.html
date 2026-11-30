@@ -287,14 +287,19 @@ __3DMOL__
     return SCALE[Math.round((t + 1) / 2 * 255)];
   }
 
-  // The value coloured at structure k, column a: lrmsd, the log of the distance to the reference (distances
-  // below 0.001 Angstrom count as 0.001), or nlrmsd, lrmsd minus the structure's mean lrmsd over the reference
-  // sites. null where there is no distance.
-  function valueAt(k, a) {
+  // The lrmsd of structure k at column a: the log of the distance to the reference (distances below 0.001
+  // Angstrom count as 0.001). null where there is no distance.
+  function lrmsdAt(k, a) {
     const s = STRUCTURES[k];
-    if (s.distance[a] === null) return null;
-    const lrmsd = Math.log(Math.max(s.distance[a], 0.001));
-    return state.colourBy === "nlrmsd" ? lrmsd - s.mean_lrmsd : lrmsd;
+    return s.distance[a] === null ? null : Math.log(Math.max(s.distance[a], 0.001));
+  }
+
+  // The value coloured at structure k, column a: lrmsd, or nlrmsd, lrmsd minus the structure's mean lrmsd over
+  // the reference sites. null where there is no distance.
+  function valueAt(k, a) {
+    const lrmsd = lrmsdAt(k, a);
+    if (lrmsd === null) return null;
+    return state.colourBy === "nlrmsd" ? lrmsd - STRUCTURES[k].mean_lrmsd : lrmsd;
   }
 
   // The pLDDT of structure k at column a; null where there is none.
@@ -672,15 +677,15 @@ __3DMOL__
 
   // =====================================================================================================
   // The profile, under the matrix and in its columns: the lrmsd (or nlrmsd) of each homolog shown in 3D, masked
-  // residues left out, and their average at each column: the log of the root-mean-square of exp(value) (for
-  // lrmsd, of the distance) over the homologs shown that have a value there, drawn where there are at least
-  // MIN_HOMOLOGS. Under it, bars: how many homologs have a value at each column. The average is for display;
-  // it is not a definition of a family profile.
+  // residues left out, and their average at each column: the log of the root-mean-square distance over the
+  // homologs shown that have a value there, drawn where there are at least MIN_HOMOLOGS; for nlrmsd, that
+  // average minus its mean over the columns where it is drawn. Under it, bars: how many homologs have a value
+  // at each column. The average is for display; it is not a definition of a family profile.
   // =====================================================================================================
   const PLOT_TOP = 8, PLOT_HEIGHT = 150;
   const COUNT_TOP = PLOT_TOP + PLOT_HEIGHT + 8, COUNT_HEIGHT = 20;
   const PROFILE_HEIGHT = COUNT_TOP + COUNT_HEIGHT + 4;
-  const PLOT_RANGE = Math.log(10); // the plot spans distances from 0.1 to 10 Angstrom (nlrmsd: a tenth to 10 times the mean)
+  const PLOT_RANGE = Math.log(10); // the plot spans distances from 0.1 to 10 Angstrom (nlrmsd: a tenth to 10 times the geometric mean)
   const MIN_HOMOLOGS = 3;
   const profileAxisCanvas = byId("profile-axis"), profileCanvas = byId("profile"), profileOverlayCanvas = byId("profile-overlay");
   const profileAxisCtx = profileAxisCanvas.getContext("2d"), profileCtx = profileCanvas.getContext("2d");
@@ -688,22 +693,28 @@ __3DMOL__
   let profile = null; // set by computeProfile()
 
   // The homologs shown, their values at each matrix position j (null: none, or masked), and at each j the
-  // average and the number of homologs with a value.
+  // average and the number of homologs with a value. The average is always taken over the squared distances;
+  // for nlrmsd it is then shifted by its own mean, not built from the homologs' nlrmsd.
   function computeProfile() {
     const homologs = DATA.order.filter((k) => state.shown.has(k));
     const values = new Map();
     for (const k of homologs) values.set(k, grid.columns.map((a) => (isMasked(k, a) ? null : valueAt(k, a))));
     const average = [], count = [];
     for (let j = 0; j < grid.columns.length; j++) {
+      const a = grid.columns[j];
       let sum = 0, n = 0;
       for (const k of homologs) {
-        const value = values.get(k)[j];
-        if (value === null) continue;
-        sum += Math.exp(2 * value);
+        if (values.get(k)[j] === null) continue;
+        sum += Math.exp(2 * lrmsdAt(k, a));
         n += 1;
       }
       count.push(n);
       average.push(n >= MIN_HOMOLOGS ? 0.5 * Math.log(sum / n) : null);
+    }
+    if (state.colourBy === "nlrmsd") {
+      const drawn = average.filter((x) => x !== null);
+      const mean = drawn.reduce((total, x) => total + x, 0) / drawn.length;
+      for (let j = 0; j < average.length; j++) if (average[j] !== null) average[j] -= mean;
     }
     profile = { homologs, values, average, count };
   }
@@ -745,7 +756,7 @@ __3DMOL__
     ctx.clearRect(0, 0, grid.width, PROFILE_HEIGHT);
     axis.clearRect(0, 0, grid.labelWidth, PROFILE_HEIGHT);
 
-    // grid lines at distances (nlrmsd: ratios to the homolog's mean) 0.1, 0.25, 0.5, 1, 2, 4 and 10
+    // grid lines at distances (nlrmsd: ratios to the geometric mean) 0.1, 0.25, 0.5, 1, 2, 4 and 10
     ctx.strokeStyle = theme.line;
     ctx.lineWidth = 1;
     axis.fillStyle = theme.soft;
@@ -780,11 +791,11 @@ __3DMOL__
     }
     ctx.globalAlpha = 1;
 
-    const what = state.colourBy === "nlrmsd" ? "distance divided by the homolog's geometric mean distance" : "distance";
+    const shift = state.colourBy === "nlrmsd" ? ", minus its mean over the columns where it is drawn" : "";
     byId("profile-note").textContent = "Profile: thin lines, the " + state.colourBy + " of the " + profile.homologs.length +
       " homologs shown in 3D" + (state.cutoff === null ? "" : ", masked residues left out") +
-      "; thick line, their average: log of the root-mean-square " + what + " over those with a value, where at least " +
-      MIN_HOMOLOGS + "; bars (n), how many have a value." +
+      "; thick line, their average: log of the root-mean-square distance over those with a value, where at least " +
+      MIN_HOMOLOGS + shift + "; bars (n), how many have a value." +
       (profile.homologs.length < MIN_HOMOLOGS ? " Show at least " + MIN_HOMOLOGS + " homologs to see the average." : "");
   }
 
