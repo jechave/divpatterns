@@ -2,6 +2,8 @@
 
 S3method(print,divpatterns_family)
 S3method(print,divpatterns_fit)
+S3method(print,divpatterns_profile)
 export(fit_to_reference)
 export(read_family)
+export(site_profile)
 export(view_family)

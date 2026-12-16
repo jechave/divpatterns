@@ -50,7 +50,7 @@
 #'     column, `NA` where either has a gap, and in the reference's row.
 #'   - `tm`: for each structure, the TM-score of its fit.
 #'
-#' @seealso [read_family()], [view_family()]
+#' @seealso [read_family()], [site_profile()], [view_family()]
 #' @export
 #' @examples
 #' \dontrun{

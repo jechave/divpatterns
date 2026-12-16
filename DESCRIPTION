@@ -16,8 +16,10 @@ BugReports: https://github.com/jechave/divpatterns/issues
 Depends: 
     R (>= 4.1.0)
 Imports: 
+    ape,
     bio3d,
     jsonlite,
+    parallel,
     stats,
     utils,
     viridisLite

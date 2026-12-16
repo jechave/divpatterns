@@ -70,5 +70,5 @@ alignments of proteins, nucleic acids, and macromolecular complexes.
 \emph{Nature Methods} 19: 1109-1115.
 }
 \seealso{
-\code{\link[=read_family]{read_family()}}, \code{\link[=view_family]{view_family()}}
+\code{\link[=read_family]{read_family()}}, \code{\link[=site_profile]{site_profile()}}, \code{\link[=view_family]{view_family()}}
 }
