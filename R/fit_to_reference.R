@@ -23,6 +23,13 @@
 #'
 #' Distances are given at every residue both structures have.
 #'
+#' A homolog that shares fewer than `min_shared` residues with the reference
+#' is left out: it gets no fit, and its coordinates, distances and TM-score
+#' are `NA`. It keeps its row in the alignment, so [site_profile()] treats it
+#' as a structure without coordinates. A message names the homologs left out,
+#' and the result lists them. It is an error only when every homolog is left
+#' out.
+#'
 #' @references
 #' Zhang Y, Skolnick J (2004). Scoring function for automated assessment of
 #' protein structure template quality. *Proteins* 57: 702-710.
@@ -35,7 +42,7 @@
 #' @param reference The reference structure, by its position in the alignment
 #'   or by its identifier.
 #' @param min_shared The least number of residues a homolog must share with
-#'   the reference; a homolog sharing fewer is an error. The default, 22, is
+#'   the reference; a homolog sharing fewer is left out. The default, 22, is
 #'   the shortest length at which the TM-score's formula for `d0` applies;
 #'   below it, `d0` is set to 0.5 Angstrom.
 #'
@@ -49,6 +56,9 @@
 #'     in square Angstrom: one row per structure, one column per alignment
 #'     column, `NA` where either has a gap, and in the reference's row.
 #'   - `tm`: for each structure, the TM-score of its fit.
+#'   - `left_out`: a data frame of the homologs left out, with their
+#'     identifier (`id`) and the number of residues they share with the
+#'     reference (`shared`). It has no rows when none is left out.
 #'
 #' @seealso [read_family()], [site_profile()], [view_family()]
 #' @export
@@ -77,13 +87,16 @@ fit_to_reference <- function(family, reference = 1, min_shared = 22) {
   d2 <- matrix(NA_real_, n_structures, n_columns)
   tm <- rep(NA_real_, n_structures)
   fitted <- family
+  left_out <- data.frame(id = character(0), shared = integer(0))
 
   for (k in seq_len(n_structures)) {
     if (k == reference) next
     mobile <- family$ca[k, , ]
     shared <- which(!is.na(fixed[1, ]) & !is.na(mobile[1, ]))
     if (length(shared) < min_shared) {
-      stop(sprintf("%s shares %d residues with the reference; at least %d are needed.", family$id[k], length(shared), min_shared), call. = FALSE)
+      left_out <- rbind(left_out, data.frame(id = family$id[k], shared = length(shared)))
+      for (atom in c("ca", "n", "c", "o")) fitted[[atom]][k, , ] <- NA_real_
+      next
     }
 
     best <- tm_superpose(fixed[, shared], mobile[, shared])
@@ -101,20 +114,34 @@ fit_to_reference <- function(family, reference = 1, min_shared = 22) {
     d2[k, shared] <- colSums((fixed[, shared] - moved[, shared])^2)
   }
 
+  if (nrow(left_out) == n_structures - 1) {
+    stop(sprintf("Every homolog shares fewer than %d residues with the reference.", min_shared), call. = FALSE)
+  }
+  if (nrow(left_out) > 0) {
+    message(sprintf(
+      "Left out %d of %d homologs, sharing fewer than %d residues with the reference: %s.",
+      nrow(left_out), n_structures - 1, min_shared,
+      paste(sprintf("%s (%d)", left_out$id, left_out$shared), collapse = ", ")
+    ))
+  }
+
   structure(
-    list(family = fitted, reference = reference, d2 = d2, tm = tm),
+    list(family = fitted, reference = reference, d2 = d2, tm = tm, left_out = left_out),
     class = "divpatterns_fit"
   )
 }
 
 #' @export
 print.divpatterns_fit <- function(x, ...) {
-  homologs <- setdiff(seq_along(x$family$id), x$reference)
+  homologs <- setdiff(seq_along(x$family$id), c(x$reference, match(x$left_out$id, x$family$id)))
   cat(sprintf(
     "<divpatterns_fit> %d homologs fitted onto %s by TM-score superposition\n",
     length(homologs), x$family$id[x$reference]
   ))
   cat(sprintf("  TM-scores: %s\n", paste(sprintf("%.2f", range(x$tm[homologs])), collapse = " to ")))
+  if (nrow(x$left_out) > 0) {
+    cat(sprintf("  %d homologs left out, sharing too few residues with the reference\n", nrow(x$left_out)))
+  }
   invisible(x)
 }
 

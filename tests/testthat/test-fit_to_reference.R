@@ -86,14 +86,52 @@ test_that("backbone atoms move with their Calpha", {
   expect_equal(is.na(fit$family$c), is.na(family$c))
 })
 
-test_that("homologs sharing too few residues with the reference are an error", {
+test_that("a homolog sharing too few residues is left out, and the others are fitted as without it", {
+  ref <- helix(40)
+  moved <- ref
+  moved[1, 36:40] <- moved[1, 36:40] + 5
+  homolog <- rotation(1, 0.3, -0.5) %*% moved + c(-2, 3, 1)
+  short <- rotation(0.2, 0.1, 0.4) %*% ref + 3
+  short[, 22:40] <- NA
+  family <- as_family(list(ref, homolog, short), c("ref", "homolog", "short"))
+  expect_snapshot(fit <- fit_to_reference(family))
+  expect_equal(fit$left_out, data.frame(id = "short", shared = 21L))
+  expect_true(all(is.na(fit$family$ca[3, , ])))
+  expect_true(all(is.na(fit$d2[3, ])))
+  expect_true(is.na(fit$tm[3]))
+
+  without <- fit_to_reference(as_family(list(ref, homolog), c("ref", "homolog")))
+  expect_identical(fit$d2[1:2, ], without$d2)
+  expect_identical(fit$tm[1:2], without$tm)
+  expect_identical(fit$family$ca[1:2, , ], without$family$ca)
+  expect_equal(nrow(without$left_out), 0)
+  expect_output(print(fit), "1 homologs left out")
+
+  # with a lower minimum it is fitted
+  expect_no_message(lower <- fit_to_reference(family, min_shared = 21))
+  expect_equal(nrow(lower$left_out), 0)
+  expect_equal(sum(!is.na(lower$d2[3, ])), 21)
+  expect_lt(max(lower$d2[3, ], na.rm = TRUE), 1e-20)
+})
+
+test_that("a homolog left out has no profile values", {
+  set.seed(4)
+  ref <- helix(40)
+  coords <- lapply(1:6, \(i) ref + rnorm(120, sd = 0.5))
+  coords[[6]][, 15:40] <- NA
+  family <- as_family(coords)
+  fit <- suppressMessages(fit_to_reference(family))
+  expect_equal(fit$left_out$id, "s6")
+  p <- site_profile(fit, tree = ape::rcoal(6, tip.label = family$id))
+  expect_equal(p$profile$n_structures, rep(5L, 40))
+})
+
+test_that("it is an error when every homolog shares too few residues", {
   ref <- helix(40)
   short <- ref
   short[, 22:40] <- NA
-  family <- as_family(list(ref, ref, short), c("ref", "full", "short"))
+  family <- as_family(list(ref, short, short), c("ref", "short1", "short2"))
   expect_snapshot(fit_to_reference(family), error = TRUE)
-  fit <- fit_to_reference(family, min_shared = 21)
-  expect_equal(sum(!is.na(fit$d2[3, ])), 21)
 })
 
 test_that("bad arguments are errors", {

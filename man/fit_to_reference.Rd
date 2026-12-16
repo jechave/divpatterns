@@ -13,7 +13,7 @@ fit_to_reference(family, reference = 1, min_shared = 22)
 or by its identifier.}
 
 \item{min_shared}{The least number of residues a homolog must share with
-the reference; a homolog sharing fewer is an error. The default, 22, is
+the reference; a homolog sharing fewer is left out. The default, 22, is
 the shortest length at which the TM-score's formula for \code{d0} applies;
 below it, \code{d0} is set to 0.5 Angstrom.}
 }
@@ -29,6 +29,9 @@ fit. The reference does not move.
 in square Angstrom: one row per structure, one column per alignment
 column, \code{NA} where either has a gap, and in the reference's row.
 \item \code{tm}: for each structure, the TM-score of its fit.
+\item \code{left_out}: a data frame of the homologs left out, with their
+identifier (\code{id}) and the number of residues they share with the
+reference (\code{shared}). It has no rows when none is left out.
 }
 }
 \description{
@@ -55,6 +58,13 @@ The fit and the TM-score are those US-align gives, with the TM-score
 normalised by the number of shared residues.
 
 Distances are given at every residue both structures have.
+
+A homolog that shares fewer than \code{min_shared} residues with the reference
+is left out: it gets no fit, and its coordinates, distances and TM-score
+are \code{NA}. It keeps its row in the alignment, so \code{\link[=site_profile]{site_profile()}} treats it
+as a structure without coordinates. A message names the homologs left out,
+and the result lists them. It is an error only when every homolog is left
+out.
 }
 \examples{
 \dontrun{

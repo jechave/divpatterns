@@ -1,10 +1,17 @@
-# homologs sharing too few residues with the reference are an error
+# a homolog sharing too few residues is left out, and the others are fitted as without it
+
+    Code
+      fit <- fit_to_reference(family)
+    Message
+      Left out 1 of 2 homologs, sharing fewer than 22 residues with the reference: short (21).
+
+# it is an error when every homolog shares too few residues
 
     Code
       fit_to_reference(family)
     Condition
       Error:
-      ! short shares 21 residues with the reference; at least 22 are needed.
+      ! Every homolog shares fewer than 22 residues with the reference.
 
 # bad arguments are errors
 
