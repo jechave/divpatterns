@@ -27,8 +27,9 @@
 #' from the others: the function does not detect wrong coordinates (a
 #' low-confidence segment of a model, a disordered region, a misaligned
 #' segment). Coordinates that should not count must be set to `NA` in the
-#' family's Calpha coordinates before [fit_to_reference()]; the structure is
-#' then treated as having no residue there. The log contrast length at every
+#' family's Calpha coordinates before [fit_to_reference()] ([mask_plddt()] does
+#' it for residues of low pLDDT); the structure is then treated as having no
+#' residue there. The log contrast length at every
 #' tree node is returned in `tree_nodes`, for other summaries than the mean
 #' (the median, quantiles).
 #'
@@ -107,7 +108,7 @@
 #'   - `tree`: the tree used, after the adjustments.
 #'   - `fit`: the fit, with the superposed coordinates.
 #'
-#' @seealso [fit_to_reference()]
+#' @seealso [fit_to_reference()], [mask_plddt()]
 #' @export
 #' @examples
 #' \dontrun{
