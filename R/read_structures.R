@@ -1,8 +1,8 @@
-#' Read a family of homologous structures
+#' Read the structures of an alignment
 #'
-#' Reads a sequence alignment and one structure file per aligned sequence, and
-#' places every residue of every structure in its alignment column. A table
-#' says which file holds the structure of each sequence.
+#' Reads one structure file per sequence of an alignment, and places every
+#' residue of every structure in its alignment column. A table says which file
+#' holds the structure of each sequence.
 #'
 #' Each sequence of the alignment, without its gaps, must be the sequence of
 #' the residues in its file, in the order of the file. The first residue of
@@ -12,57 +12,53 @@
 #' ignored. Where a file gives alternate locations for an atom, the first is
 #' used.
 #'
-#' @param alignment Path to a FASTA alignment.
 #' @param files A data frame with columns `id` and `file`: one row per
 #'   sequence of the alignment, with its identifier, as in the alignment, and
 #'   the path to its structure file, in PDB format. Each file must hold one
 #'   chain. The rows can be in any order; other columns are ignored.
+#' @param alignment An alignment from [read_alignment()].
 #' @param properties Optional. Values of residue properties, such as pLDDT or
-#'   B-factors, shown in [view_family()] (one named `plddt` can mask residues
-#'   of low confidence): a data frame with columns
-#'   `id`, `resno` and `insert`, which identify a residue by the id of its
-#'   sequence and its residue number and insertion code in its file (`NA` or
-#'   `""` for none), and then one numeric column per property, named by the
-#'   property. Each row must be a residue of the family; residues without a
-#'   row, and `NA` values, have no value. The rows can be in any order.
+#'   B-factors: a data frame with columns `id`, `resno` and `insert`, which
+#'   identify a residue by the id of its sequence and its residue number and
+#'   insertion code in its file (`NA` or `""` for none), and then one numeric
+#'   column per property, named by the property. Each row must be a residue of
+#'   the structures; residues without a row, and `NA` values, have no value.
+#'   The rows can be in any order. [mask_plddt()] needs a property named
+#'   `plddt`; [view_superposition()] shows every property.
 #'
-#' @return A list of class `divpatterns_family`. Its matrices have one row
-#'   per structure and one column per alignment column:
-#'   - `id`: the sequence identifiers of the alignment.
-#'   - `file`: the structure files, in the order of the alignment.
-#'   - `alignment`: the aligned sequences, one letter per residue, `"-"` at
-#'     gaps.
+#' @return A list of class `divpatterns_structures`. Its matrices have one row
+#'   per structure, named by its identifier, and one column per alignment
+#'   column:
+#'   - `id`: the identifiers, in the order of the alignment.
+#'   - `file`: the structure files, in the same order.
 #'   - `resno`, `insert`, `resname`: residue number, insertion code and
 #'     residue name, as in the files; `NA` at gaps, and `insert` is `NA` where
 #'     a residue has no insertion code.
 #'   - `ca`, `n`, `c`, `o`: coordinates of the Calpha, N, C and O atoms,
-#'     arrays indexed by structure, coordinate (x, y, z) and column; `NA` at
-#'     gaps and where a file lacks the atom.
+#'     arrays indexed by structure, coordinate (`"x"`, `"y"`, `"z"`) and
+#'     column; `NA` at gaps and where a file lacks the atom.
 #'   - `properties`: one matrix per property, named as its column in
 #'     `properties`; `NA` at gaps and where a residue has no value. An empty
 #'     list without `properties`.
 #'
-#' @seealso [fit_to_reference()], [view_family()]
+#' @seealso [read_alignment()], [mask_plddt()], [superpose()]
 #' @export
 #' @examples
 #' \dontrun{
+#' alignment <- read_alignment("family.fasta")
 #' files <- data.frame(
 #'   id = c("1abc_A", "2def_B", "3ghi_A"),
 #'   file = c("1abc_A.pdb", "2def_B.pdb", "3ghi_A.pdb")
 #' )
-#' family <- read_family("family.fasta", files)
+#' structures <- read_structures(files, alignment)
+#' structures$ca["1abc_A", , ] # the Calpha coordinates of one structure
 #' }
-read_family <- function(alignment, files, properties = NULL) {
-  aln <- bio3d::read.fasta(alignment, rm.dup = FALSE) # bio3d would drop a repeated name; it is an error below
-  ids <- aln$id
-  letters <- toupper(unname(aln$ali))
+read_structures <- function(files, alignment, properties = NULL) {
+  check_alignment(alignment)
+  ids <- rownames(alignment)
   n_structures <- length(ids)
-  n_columns <- ncol(letters)
+  n_columns <- ncol(alignment)
 
-  repeated <- unique(ids[duplicated(ids)])
-  if (length(repeated) > 0) {
-    stop("The alignment has more than one sequence named: ", paste(repeated, collapse = ", "), call. = FALSE)
-  }
   if (!is.data.frame(files) || !all(c("id", "file") %in% names(files))) {
     stop("`files` must be a data frame with columns `id` and `file`.", call. = FALSE)
   }
@@ -86,22 +82,22 @@ read_family <- function(alignment, files, properties = NULL) {
     stop("Files not found: ", paste(missing, collapse = ", "), call. = FALSE)
   }
 
-  resno <- matrix(NA_integer_, n_structures, n_columns)
-  insert <- matrix(NA_character_, n_structures, n_columns)
-  resname <- matrix(NA_character_, n_structures, n_columns)
+  resno <- matrix(NA_integer_, n_structures, n_columns, dimnames = list(ids, NULL))
+  insert <- matrix(NA_character_, n_structures, n_columns, dimnames = list(ids, NULL))
+  resname <- matrix(NA_character_, n_structures, n_columns, dimnames = list(ids, NULL))
   # coordinates: structure, x/y/z, column
-  ca_xyz <- array(NA_real_, c(n_structures, 3, n_columns))
+  ca_xyz <- array(NA_real_, c(n_structures, 3, n_columns), dimnames = list(ids, c("x", "y", "z"), NULL))
   n_xyz <- ca_xyz
   c_xyz <- ca_xyz
   o_xyz <- ca_xyz
 
   for (k in seq_len(n_structures)) {
     residues <- read_residues(files[k])
-    columns <- which(letters[k, ] != "-")
-    if (!identical(residues$letter, letters[k, columns])) {
+    columns <- which(alignment[k, ] != "-")
+    if (!identical(residues$letter, alignment[k, columns])) {
       stop(sprintf(
         "%s: its residues do not match sequence %s of the alignment. File: %s. Alignment: %s.",
-        files[k], ids[k], paste(residues$letter, collapse = ""), paste(letters[k, columns], collapse = "")
+        files[k], ids[k], paste(residues$letter, collapse = ""), paste(alignment[k, columns], collapse = "")
       ), call. = FALSE)
     }
     resno[k, columns] <- residues$resno
@@ -115,15 +111,15 @@ read_family <- function(alignment, files, properties = NULL) {
 
   structure(
     list(
-      id = ids, file = files, alignment = letters, resno = resno, insert = insert, resname = resname,
+      id = ids, file = files, resno = resno, insert = insert, resname = resname,
       ca = ca_xyz, n = n_xyz, c = c_xyz, o = o_xyz,
       properties = place_properties(properties, ids, resno, insert)
     ),
-    class = "divpatterns_family"
+    class = "divpatterns_structures"
   )
 }
 
-# The properties of read_family(): each property column of the table `properties` as a matrix like `resno`
+# The properties of read_structures(): each property column of the table `properties` as a matrix like `resno`
 # (structures x alignment columns), each value in the cell of its residue. An empty list for NULL.
 place_properties <- function(properties, ids, resno, insert) {
   if (is.null(properties)) {
@@ -148,7 +144,7 @@ place_properties <- function(properties, ids, resno, insert) {
     stop("`resno` in `properties` must be whole numbers.", call. = FALSE)
   }
 
-  # each row's residue, and each residue of the family, as "id resno" with the insertion code after resno
+  # each row's residue, and each residue of the structures, as "id resno" with the insertion code after resno
   code <- as.character(properties$insert)
   code[is.na(code) | trimws(code) == ""] <- ""
   row_residue <- paste0(properties$id, " ", as.integer(properties$resno), code) # "1abc_A 10", "1abc_A 10A"
@@ -162,12 +158,12 @@ place_properties <- function(properties, ids, resno, insert) {
   cell_residue <- paste0(ids[cells[, 1]], " ", resno[cells], cell_insert)
   where <- match(row_residue, cell_residue)
   if (anyNA(where)) {
-    stop("`properties` has rows for residues that are not in the family: ", paste(utils::head(row_residue[is.na(where)], 5), collapse = ", "), call. = FALSE)
+    stop("`properties` has rows for residues that are not in the structures: ", paste(utils::head(row_residue[is.na(where)], 5), collapse = ", "), call. = FALSE)
   }
 
   placed <- list()
   for (name in property_names) {
-    values <- matrix(NA_real_, nrow(resno), ncol(resno))
+    values <- matrix(NA_real_, nrow(resno), ncol(resno), dimnames = dimnames(resno))
     values[cells[where, , drop = FALSE]] <- properties[[name]]
     placed[[name]] <- values
   }
@@ -175,8 +171,8 @@ place_properties <- function(properties, ids, resno, insert) {
 }
 
 #' @export
-print.divpatterns_family <- function(x, ...) {
-  cat(sprintf("<divpatterns_family> %d structures, %d alignment columns\n", length(x$id), ncol(x$alignment)))
+print.divpatterns_structures <- function(x, ...) {
+  cat(sprintf("<divpatterns_structures> %d structures, %d alignment columns\n", length(x$id), ncol(x$resno)))
   invisible(x)
 }
 

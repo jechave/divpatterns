@@ -1,3 +1,44 @@
+# divpatterns 0.3.0
+
+The calculation goes now from the files to the profile in separate steps, and
+the functions are named after what they give. Code written for 0.2.0 must be
+changed.
+
+* `read_family()` is now two functions: `read_alignment()` reads the aligned
+  sequences, and `read_structures()` the structures.
+* `superpose()` replaces `fit_to_reference()`. The superposition is the same.
+  Its result has the moved structures in `structures` (it was `family`), and
+  the `reference` is given by its identifier.
+* A homolog that shares fewer than `min_shared` residues with the reference is
+  left out, with a message, and the others are superposed. It was an error.
+* `superpose()` has an argument `cores`, to superpose several homologs at the
+  same time.
+* New `mask_plddt()` removes the coordinates of residues of low pLDDT before
+  the superposition.
+* New `sequence_tree()` builds the neighbour-joining tree of the aligned
+  sequences.
+* New `site_contrasts()` gives Felsenstein's contrasts of the superposed
+  structures at each residue and node of a tree, from `sequence_tree()` or from
+  another program.
+* New `site_profile()` averages them into the profile of structural divergence.
+* New `plot_contrasts()`, `plot_distributions()` and `plot_profile()` draw the
+  contrasts of every node at every residue, their distribution at every
+  residue, and the profile. They return `ggplot2` plots.
+* `view_superposition()` replaces `view_family()`. Its page is to look at the
+  superposition and find odd structures:
+    * The residues masked by `mask_plddt()` and the homologs left out by
+      `superpose()` are shown, marked, with the reason.
+    * It can also be coloured by `lrsd` per substitution, which takes into
+      account how much each sequence has diverged, and by pLDDT.
+    * The distance of one homolog is called `lrsd`, and `nlrsd` (they were
+      `lrmsd` and `nlrmsd`, but there is no mean in them).
+    * The plot under the matrix has a line for each homolog shown, and no longer
+      their average: for the profile, see `plot_profile()`.
+    * The buttons of the pLDDT mask are now called *Highlight pLDDT below*.
+    * Pages of large families are written about 10 times faster.
+* Coordinates, distances and TM-scores are named by structure: for example,
+  `superposition$tm["2def_B"]`.
+
 # divpatterns 0.2.0
 
 * `fit_to_reference()` now superposes each homolog on the reference by the

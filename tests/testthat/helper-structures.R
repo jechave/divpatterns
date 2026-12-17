@@ -12,24 +12,28 @@ rotation <- function(a, b, c) {
   rz %*% ry %*% rx
 }
 
-# A family made directly from Calpha coordinates, without files: one 3 x columns matrix per structure, NA
+# Structures made directly from Calpha coordinates, without files: one 3 x columns matrix per structure, NA
 # columns being gaps. All residues are alanines; there are no backbone atoms.
-as_family <- function(coords, ids = paste0("s", seq_along(coords))) {
+as_structures <- function(coords, ids = paste0("s", seq_along(coords))) {
   n_columns <- ncol(coords[[1]])
-  ca <- array(NA_real_, c(length(coords), 3, n_columns))
+  ca <- array(NA_real_, c(length(coords), 3, n_columns), dimnames = list(ids, c("x", "y", "z"), NULL))
   for (k in seq_along(coords)) ca[k, , ] <- coords[[k]]
-  present <- !is.na(ca[, 1, , drop = FALSE])[, 1, ]
+  present <- matrix(!is.na(ca[, "x", ]), length(coords), dimnames = list(ids, NULL))
   structure(
     list(
       id = ids, file = rep(NA_character_, length(ids)),
-      alignment = ifelse(present, "A", "-"),
       resno = ifelse(present, col(present), NA_integer_),
-      insert = matrix(NA_character_, length(ids), n_columns),
+      insert = matrix(NA_character_, length(ids), n_columns, dimnames = list(ids, NULL)),
       resname = ifelse(present, "ALA", NA_character_),
-      ca = ca, n = ca * NA, c = ca * NA, o = ca * NA
+      ca = ca, n = ca * NA, c = ca * NA, o = ca * NA, properties = list()
     ),
-    class = "divpatterns_family"
+    class = "divpatterns_structures"
   )
+}
+
+# A superposition made directly from structures, the coordinates taken as already superposed.
+as_superposition <- function(structures, reference = structures$id[1]) {
+  structure(list(structures = structures, reference = reference), class = "divpatterns_superposition")
 }
 
 # A PDB file of one chain: Calpha at `ca` (3 x n), residues named from the one-letter `seq`, numbered
@@ -57,7 +61,7 @@ write_pdb <- function(path, ca, seq, backbone = TRUE, resno = seq_len(ncol(ca)),
 
 # A family of three in `dir`: the reference (30 residues), a rigid copy missing residues 11-13, and a
 # rigid copy, Calpha only, with two residues inserted after residue 20 and residues 26-30 moved 4 A.
-# Returns the alignment file and the structure files.
+# Returns the alignment and the table of structure files.
 toy_family <- function(dir) {
   seq <- "MKTAYIAKQRQISFVKSHFSRQLEERLGLI"
   ref <- helix(30)
@@ -77,15 +81,37 @@ toy_family <- function(dir) {
     ">h1", paste0(substr(seq, 1, 10), "---", substr(seq, 14, 20), "--", substr(seq, 21, 30)),
     ">h2", paste0(substr(seq, 1, 20), "GG", substr(seq, 21, 30))
   ), aln)
-  list(alignment = aln, files = data.frame(id = c("ref", "h1", "h2"), file = files))
+  list(alignment = read_alignment(aln), files = data.frame(id = c("ref", "h1", "h2"), file = files))
 }
 
 # A JSON array with nulls as a numeric vector with NA.
 num <- function(x) vapply(x, \(v) if (is.null(v)) NA_real_ else v, 1)
 
-# The data written into a page by view_family().
+# The data written into a page by view_superposition().
 read_page_data <- function(file) {
   lines <- readLines(file, encoding = "UTF-8")
   i <- grep('<script id="data" type="application/json">', lines, fixed = TRUE)
   jsonlite::fromJSON(lines[i + 1], simplifyVector = FALSE)
+}
+
+# Calpha coordinates of the tips of `tree` after independent Brownian motion of each coordinate, with standard
+# deviation sigma[i] per unit square root of branch length at column i: one 3 x columns matrix per tip, in the order
+# of the tree's tip labels.
+brownian <- function(tree, sigma) {
+  n <- length(tree$tip.label)
+  xyz <- array(NA_real_, c(n, 3, length(sigma)))
+  for (i in seq_along(sigma)) {
+    for (j in 1:3) xyz[, j, i] <- ape::rTraitCont(tree, model = "BM", sigma = sigma[i])[tree$tip.label]
+  }
+  lapply(seq_len(n), function(k) xyz[k, , ])
+}
+
+# Three structures on the rooted tree ((a:1, b:1):1, c:1). Column 1: a, b, c present. Column 2: the reference (a)
+# has a gap. Column 3: only a and b.
+three <- function() {
+  a <- cbind(c(0, 0, 0), c(9, 9, 9), c(1, 1, 1))
+  b <- cbind(c(2, 0, 0), c(9, 8, 9), c(1, 2, 1))
+  c <- cbind(c(3, 4, 0), c(7, 9, 9), c(NA, NA, NA))
+  a[, 2] <- NA
+  list(coords = list(a, b, c), tree = ape::read.tree(text = "((a:1,b:1):1,c:1);"))
 }

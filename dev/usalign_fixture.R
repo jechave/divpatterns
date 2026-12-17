@@ -1,4 +1,4 @@
-# The US-align fixture of tests/testthat/test-fit_to_reference.R: four pairs of Calpha traces from
+# The US-align fixture of tests/testthat/test-superpose.R: four pairs of Calpha traces from
 # dev/data/uniprot_big (AlphaFold DB models, CC-BY 4.0), each structure against structure 1 of its family (the
 # M-CSA reference), and the fit and TM-score US-align gives them. Only the shared residues are kept, in alignment
 # order, so that column i of one corresponds to column i of the other.
@@ -40,10 +40,10 @@ for (j in seq_len(nrow(pairs))) {
   ali <- ali[, colSums(ali != "-") > 0]
   alignment_file <- file.path(dir, "pair.fasta")
   bio3d::write.fasta(ids = ids, seqs = ali, file = alignment_file)
-  fam <- read_family(alignment_file, data.frame(id = ids, file = file.path(folder, paste0(ids, ".pdb"))))
+  fam <- read_structures(data.frame(id = ids, file = file.path(folder, paste0(ids, ".pdb"))), read_alignment(alignment_file))
   shared <- which(!is.na(fam$ca[1, 1, ]) & !is.na(fam$ca[2, 1, ]))
-  fixed <- fam$ca[1, , shared]
-  mobile <- fam$ca[2, , shared]
+  fixed <- unname(fam$ca[1, , shared])
+  mobile <- unname(fam$ca[2, , shared])
 
   write_ca(fixed, file.path(dir, "fixed.pdb"))
   write_ca(mobile, file.path(dir, "mobile.pdb"))

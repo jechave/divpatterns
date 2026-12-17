@@ -18,7 +18,7 @@
 #   crystal_models   Mathilde's files, which already have all their atoms
 #   uniprot_models   the AlphaFold model downloaded by 01_download.R
 #
-# Check, for every family: read_family() on the new folder must give exactly the alignment and residues that it
+# Check, for every family: read_alignment() and read_structures() on the new folder must give exactly the alignment and residues that it
 # gives on Mathilde's files, and the same Calpha coordinates up to 0.001 Angstrom (the last decimal of a PDB
 # file). A family that fails the check is reported and left out.
 #
@@ -110,11 +110,14 @@ one_family <- function(set, alignment_file) {
   if (!file.copy(table, file.path(folder, "mathilde_rmsd_core.tsv"))) stop("family ", family, ": could not copy its RMSD_core table")
 
   # the check
-  new <- read_family(file.path(folder, "alignment.fasta"), data.frame(id = ids, file = files))
+  new_alignment <- read_alignment(file.path(folder, "alignment.fasta"))
+  new <- read_structures(data.frame(id = ids, file = files), new_alignment)
   old_files <- character(length(original_ids))
   for (i in seq_along(original_ids)) old_files[i] <- mathilde_file(set, family, original_ids[i])
-  old <- read_family(alignment_file, data.frame(id = original_ids, file = old_files))
-  for (part in c("alignment", "resno", "insert", "resname")) {
+  old_alignment <- read_alignment(alignment_file)
+  old <- read_structures(data.frame(id = original_ids, file = old_files), old_alignment)
+  if (!identical(unname(new_alignment), unname(old_alignment[rows, , drop = FALSE]))) stop("family ", family, ": alignment differs from Mathilde's files")
+  for (part in c("resno", "insert", "resname")) {
     if (!identical(unname(new[[part]]), unname(old[[part]][rows, , drop = FALSE]))) stop("family ", family, ": ", part, " differs from Mathilde's files")
   }
   # Calpha coordinates: the same atoms, and the same values up to 0.001 Angstrom, the last decimal of a PDB file

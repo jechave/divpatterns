@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__TITLE__</title>
-<!-- Written by divpatterns::view_family(). Includes 3Dmol.js (BSD-3-Clause, University of Pittsburgh and contributors). -->
+<!-- Written by divpatterns::view_superposition(). Includes 3Dmol.js (BSD-3-Clause, University of Pittsburgh and contributors). -->
 <style>
 /* Layout: a row of controls, then the matrix and the alignment (left) next to the 3D view (right); stacked on phones. */
 :root {
@@ -21,6 +21,7 @@
   --refink: #0b0b0a;
   --mark: #c51b8a;
   --masked: #d94801;
+  --leftout: #fdae6b;
   --hoverrow: rgba(197, 27, 138, 0.10);
   --sans: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
@@ -122,11 +123,11 @@ label.check { display: inline-flex; gap: 6px; align-items: center; font-size: 13
   <div class="controls">
     <div class="group"><span class="group-label">Colour by</span>
       <div class="seg" role="group" aria-label="Colour by" id="colour-buttons">
-        <button id="colour-lrmsd" aria-pressed="true">lrmsd</button><button id="colour-nlrmsd" aria-pressed="false">nlrmsd</button>
+        <button id="colour-lrsd" title="log(d), d: distance to the reference">lrsd</button><button id="colour-persub" title="log(d / √n), n: substitutions per site, -log(identity)">lrsd per substitution</button><button id="colour-nlrsd" title="lrsd minus the homolog's mean">nlrsd</button><button id="colour-plddt" hidden>pLDDT</button>
       </div>
     </div>
-    <div class="group" id="mask-group" hidden><span class="group-label">Mask pLDDT below</span>
-      <div class="seg" role="group" aria-label="Mask pLDDT below" id="mask-buttons"></div>
+    <div class="group" id="mask-group" hidden><span class="group-label">Highlight pLDDT below</span>
+      <div class="seg" role="group" aria-label="Highlight pLDDT below" id="mask-buttons"></div>
     </div>
     <div class="group"><span class="group-label">Columns</span>
       <div class="seg" role="group" aria-label="Columns">
@@ -172,8 +173,9 @@ label.check { display: inline-flex; gap: 6px; align-items: center; font-size: 13
       <div class="key">
         <span><i class="refsw" style="background: var(--refchain)"></i>reference</span>
         <span><i style="background: var(--mark); height: 8px; width: 8px; border-radius: 50%"></i>marked column</span>
-        <span><i style="background: var(--noref)"></i>no reference residue</span>
+        <span id="key-noref"><i style="background: var(--noref)"></i>no reference residue</span>
         <span id="key-masked" hidden><i style="background: var(--masked)"></i><span id="key-masked-text"></span></span>
+        <span id="key-leftout" hidden><i style="background: var(--leftout)"></i>left out</span>
         <span><b class="tag">N</b><b class="tag">C</b>ends</span>
       </div>
       <div class="readout" id="readout"></div>
@@ -192,35 +194,48 @@ __3DMOL__
   "use strict";
 
   // =====================================================================================================
-  // The data, written by view_family().
+  // The data, written by view_superposition().
   // Each structure has arrays with one entry per alignment column (columns are numbered from 0), null where
-  // the structure has a gap: letter, resno, insert, resname, the coordinates ca, n, c and o ([x, y, z]),
-  // and distance (to the reference's Calpha in the same column).
+  // the structure has a gap: letter, resno, insert, resname, and distance (to the reference's Calpha in the same
+  // column). The coordinates ca, n, c and o are written with one entry per residue, and placed in their columns
+  // below: [x, y, z], or null. masked has the columns whose residue was
+  // removed by mask_plddt() before the superposition. left_out says whether superpose() left the homolog out: then
+  // its coordinates are only for display, and it has no distances.
   // =====================================================================================================
   const DATA = JSON.parse(document.getElementById("data").textContent);
   const STRUCTURES = DATA.structures;
   const REF = DATA.reference;           // position of the reference in STRUCTURES
   const N_COLUMNS = DATA.n_columns;
-  const CAP = DATA.cap;                 // colours saturate at lrmsd -CAP and +CAP
-  const ROWS = [REF].concat(DATA.order); // rows of the matrix: the reference, then the homologs (clustered order)
+  const CAP = DATA.cap;                 // colours saturate at lrsd -CAP and +CAP
+  const ROWS = [REF].concat(DATA.order); // rows of the matrix: the reference, the homologs superposed (clustered order), those left out
+  const SUPERPOSED = DATA.order.filter((k) => !STRUCTURES[k].left_out);
+  const LEFT_OUT = DATA.order.filter((k) => STRUCTURES[k].left_out);
   const PROPERTY_NAMES = DATA.properties; // names of the residue properties; each structure has its values by column
   const HAS_PLDDT = PROPERTY_NAMES.includes("plddt");
-  const CUTOFFS = [50, 70, 80, 90];       // the pLDDT cutoffs of the mask
+  const CUTOFFS = [50, 70, 80, 90];       // the pLDDT cutoffs to highlight
 
   function hasResidue(k, a) {
     return STRUCTURES[k].resno[a] !== null;
   }
 
-  // For each structure: the columns where it has a residue, and whether its file had backbone atoms.
+  // For each structure: the columns where it has a residue, those where it is masked, its coordinates by
+  // column, and whether its file had backbone atoms.
   for (const s of STRUCTURES) {
     s.columns = [];
-    s.hasBackbone = false;
+    s.maskedColumns = new Set(s.masked);
     for (let a = 0; a < N_COLUMNS; a++) {
       if (s.resno[a] === null) continue;
       s.columns.push(a);
-      if (s.n[a] !== null) s.hasBackbone = true;
     }
+    for (const atom of ["ca", "n", "c", "o"]) {
+      const byResidue = s[atom];
+      s[atom] = new Array(N_COLUMNS).fill(null);
+      s.columns.forEach((a, i) => { if (byResidue[i][0] !== null) s[atom][a] = byResidue[i]; });
+    }
+    s.hasBackbone = s.columns.some((a) => s.n[a] !== null);
   }
+
+  const ANY_MASKED = STRUCTURES.some((s) => s.maskedColumns.size > 0);
 
   // The two choices of matrix columns: every alignment column, or the reference sites.
   const ALL_COLUMNS = [];
@@ -243,10 +258,10 @@ __3DMOL__
   // What the page shows
   // =====================================================================================================
   const state = {
-    colourBy: "lrmsd",                 // "lrmsd" or "nlrmsd"
-    cutoff: null,                      // the pLDDT mask: one of CUTOFFS, or null (no mask)
+    colourBy: "lrsd",                  // "lrsd", "persub" (lrsd per substitution), "nlrsd" or "plddt"
+    cutoff: null,                      // residues highlighted, pLDDT below it: one of CUTOFFS, or null (none)
     columns: "alignment",              // "alignment" (every column) or "sites" (the reference sites)
-    shown: new Set([REF, DATA.order[0], DATA.order[DATA.order.length - 1]]), // structures drawn in 3D
+    shown: new Set([REF, SUPERPOSED[0], SUPERPOSED[SUPERPOSED.length - 1]]), // structures drawn in 3D
     cartoon: false,                    // false: Calpha traces
     beads: true,                       // spheres at the Calpha atoms
     markColumn: -1,                    // the marked alignment column (-1: none)
@@ -274,61 +289,73 @@ __3DMOL__
   // the colours of the current theme (light or dark), read from the style sheet at every redraw
   const theme = {};
   function readTheme() {
-    for (const name of ["gap", "noref", "refrow", "refchain", "refink", "mark", "masked", "ink", "soft", "line", "bg", "stage", "hoverrow", "mono", "sans"]) {
+    for (const name of ["gap", "noref", "refrow", "refchain", "refink", "mark", "masked", "leftout", "ink", "soft", "line", "bg", "stage", "hoverrow", "mono", "sans"]) {
       theme[name] = cssVar("--" + name);
     }
   }
 
   // The colour scale: viridis, from dark purple (low) to yellow (high). SCALE holds 256 colours from -CAP to
-  // +CAP, written by view_family().
+  // +CAP, written by view_superposition().
   const SCALE = DATA.colours;
   function scaleColour(value) {
     const t = Math.max(-1, Math.min(1, value / CAP));
     return SCALE[Math.round((t + 1) / 2 * 255)];
   }
 
-  // The lrmsd of structure k at column a: the log of the distance to the reference (distances below 0.001
-  // Angstrom count as 0.001). null where there is no distance.
-  function lrmsdAt(k, a) {
-    const s = STRUCTURES[k];
-    return s.distance[a] === null ? null : Math.log(Math.max(s.distance[a], 0.001));
-  }
-
-  // The value coloured at structure k, column a: lrmsd, or nlrmsd, lrmsd minus the structure's mean lrmsd over
-  // the reference sites. null where there is no distance.
-  function valueAt(k, a) {
-    const lrmsd = lrmsdAt(k, a);
-    if (lrmsd === null) return null;
-    return state.colourBy === "nlrmsd" ? lrmsd - STRUCTURES[k].mean_lrmsd : lrmsd;
-  }
+  // What the page can be coloured by: its name, and its unit in the legend.
+  const MEASURES = { lrsd: "lrsd", persub: "lrsd per substitution", nlrsd: "nlrsd", plddt: "pLDDT" };
 
   // The pLDDT of structure k at column a; null where there is none.
   function plddtAt(k, a) {
     return HAS_PLDDT ? STRUCTURES[k].properties.plddt[a] : null;
   }
-  // Whether the mask hides structure k at column a: a homolog's residue when it or the reference residue has a
-  // pLDDT below the cutoff (only where the homolog has a distance), a reference residue when its own pLDDT is.
-  // A residue without a pLDDT is not masked by itself.
-  function isMasked(k, a) {
-    if (state.cutoff === null || !hasResidue(k, a)) return false;
-    const low = (value) => value !== null && value < state.cutoff;
-    if (k === REF) return low(plddtAt(REF, a));
-    if (STRUCTURES[k].distance[a] === null) return false;
-    return low(plddtAt(k, a)) || low(plddtAt(REF, a));
+  // The colours of the AlphaFold database for a pLDDT.
+  const PLDDT_COLOURS = [["very high, 90 or more", 90, "#0053d6"], ["high, 70 to 90", 70, "#65cbf3"], ["low, 50 to 70", 50, "#ffdb13"], ["very low, below 50", 0, "#ff7d45"]];
+  function plddtColour(value) {
+    return PLDDT_COLOURS.find((band) => value >= band[1])[2];
+  }
+
+  // The value of structure k at column a for what the page is coloured by. Distances below 0.001 Angstrom count as
+  // 0.001. null where there is none: a gap, no reference residue, a homolog left out, or, for lrsd per substitution, a
+  // homolog without a number of substitutions.
+  function valueAt(k, a) {
+    if (state.colourBy === "plddt") return plddtAt(k, a);
+    const s = STRUCTURES[k];
+    if (k === REF || s.distance[a] === null) return null;
+    const lrsd = Math.log(Math.max(s.distance[a], 0.001));
+    if (state.colourBy === "lrsd") return lrsd;
+    if (state.colourBy === "nlrsd") return lrsd - s.mean_lrsd;
+    return s.substitutions === null ? null : lrsd - 0.5 * Math.log(s.substitutions);
+  }
+
+  // Why a residue does not count, as text, or "" if it does: it was masked by mask_plddt(), or its pLDDT is below the
+  // cutoff highlighted; in a homolog, also if that happens to the reference's residue in its column. A homolog's residue
+  // where the reference has none has nothing to count for.
+  function maskText(k, a) {
+    if (!hasResidue(k, a) || !hasResidue(REF, a)) return "";
+    const low = (value) => state.cutoff !== null && value !== null && value < state.cutoff;
+    if (STRUCTURES[k].maskedColumns.has(a)) return "masked";
+    if (STRUCTURES[REF].maskedColumns.has(a)) return "reference residue masked";
+    if (low(plddtAt(k, a))) return "pLDDT below " + state.cutoff;
+    if (low(plddtAt(REF, a))) return "reference's pLDDT below " + state.cutoff;
+    return "";
   }
 
   // Colour of a residue in the matrix and in the alignment panel.
   function cellColour(k, a) {
     if (!hasResidue(k, a)) return theme.gap;
-    if (isMasked(k, a)) return theme.masked;
+    if (state.colourBy === "plddt") return plddtAt(k, a) === null ? theme.noref : plddtColour(plddtAt(k, a));
+    if (maskText(k, a) !== "") return theme.masked;
     if (k === REF) return theme.refrow;
+    if (!hasResidue(REF, a)) return theme.noref;
+    if (STRUCTURES[k].left_out) return theme.leftout;
     const value = valueAt(k, a);
-    if (value === null) return theme.noref;
-    return scaleColour(value);
+    return value === null ? theme.noref : scaleColour(value);
   }
-  // Colour of a residue in 3D: as in the matrix, the reference in its own colour.
+  // Colour of a residue in 3D: as in the matrix, but the reference white, its masked residues apart.
   function colourIn3D(k, a) {
-    return k === REF && !isMasked(k, a) ? theme.refchain : cellColour(k, a);
+    if (k !== REF) return cellColour(k, a);
+    return state.colourBy !== "plddt" && maskText(k, a) !== "" ? theme.masked : theme.refchain;
   }
   // Text for the properties of a residue: "plddt 87.3", one entry per property it has a value of.
   function propertiesText(k, a) {
@@ -348,9 +375,11 @@ __3DMOL__
   }
   let scrollToReference = true;  // after a change of columns, open the matrix at the reference's first residue
 
-  byId("colour-lrmsd").addEventListener("click", () => { state.colourBy = "lrmsd"; redraw(); });
-  byId("colour-nlrmsd").addEventListener("click", () => { state.colourBy = "nlrmsd"; redraw(); });
-  // the mask's buttons: none, then one per cutoff; only if the structures have a pLDDT
+  for (const measure of Object.keys(MEASURES)) {
+    byId("colour-" + measure).addEventListener("click", () => { state.colourBy = measure; redraw(); });
+  }
+  byId("colour-plddt").hidden = !HAS_PLDDT;
+  // the buttons that highlight a low pLDDT: none, then one per cutoff; only if the structures have a pLDDT
   byId("mask-group").hidden = !HAS_PLDDT;
   for (const cutoff of [null].concat(CUTOFFS)) {
     const button = document.createElement("button");
@@ -369,8 +398,9 @@ __3DMOL__
   byId("show-reference").addEventListener("change", (event) => { setShown(REF, event.target.checked); redraw(); });
 
   function updateControls() {
-    byId("colour-lrmsd").setAttribute("aria-pressed", String(state.colourBy === "lrmsd"));
-    byId("colour-nlrmsd").setAttribute("aria-pressed", String(state.colourBy === "nlrmsd"));
+    for (const measure of Object.keys(MEASURES)) {
+      byId("colour-" + measure).setAttribute("aria-pressed", String(state.colourBy === measure));
+    }
     for (const cutoff of [null].concat(CUTOFFS)) {
       byId("mask-" + (cutoff === null ? "none" : cutoff)).setAttribute("aria-pressed", String(state.cutoff === cutoff));
     }
@@ -381,32 +411,52 @@ __3DMOL__
     byId("beads").checked = state.beads;
     byId("show-reference").checked = state.shown.has(REF);
     const columns = state.columns === "alignment" ? N_COLUMNS + " alignment columns" : SITE_COLUMNS.length + " reference sites";
-    byId("summary").textContent = DATA.order.length + " homologs · reference " + STRUCTURES[REF].id + " · " + columns;
-    byId("matrix-note").textContent = state.colourBy + (state.cutoff === null ? "" : " · masked below pLDDT " + state.cutoff);
-    byId("key-masked").hidden = state.cutoff === null;
-    byId("key-masked-text").textContent = "pLDDT below " + state.cutoff;
+    byId("summary").textContent = DATA.order.length + " homologs" + (LEFT_OUT.length > 0 ? " (" + LEFT_OUT.length + " left out of the superposition)" : "") + " · reference " + STRUCTURES[REF].id + " · " + columns;
+    const orange = maskLegend();
+    byId("matrix-note").textContent = MEASURES[state.colourBy];
+    byId("key-masked").hidden = orange === "";
+    byId("key-masked-text").textContent = orange;
+    byId("key-leftout").hidden = LEFT_OUT.length === 0 || state.colourBy === "plddt";
+    byId("key-noref").hidden = state.colourBy === "plddt";
     drawLegend();
+  }
+
+  // What orange means now, or "" if nothing is orange.
+  function maskLegend() {
+    if (state.colourBy === "plddt") return "";
+    return [ANY_MASKED ? "masked" : "", state.cutoff === null ? "" : "pLDDT below " + state.cutoff].filter((x) => x !== "").join(", or ");
   }
 
   function drawLegend() {
     const swatch = (colour, text) => '<span><i style="background:' + colour + '"></i>' + text + "</span>";
+    const gap = swatch("var(--gap)", "gap");
+    if (state.colourBy === "plddt") {
+      byId("legend").innerHTML = '<div class="swatches">' + PLDDT_COLOURS.map((band) => swatch(band[2], band[0])).join("") +
+        swatch("var(--noref)", "no pLDDT") + gap + "</div>";
+      return;
+    }
     const stops = [];
     for (let i = 0; i <= 20; i++) stops.push(SCALE[Math.round(i / 20 * 255)] + " " + (i * 5) + "%");
-    // ticks at distances (or ratios to the structure's mean) 1/4, 1/2, 1, 2 and 4
-    const tickText = state.colourBy === "nlrmsd"
-      ? { 0.25: "×¼", 0.5: "×½", 1: "own mean", 2: "×2", 4: "×4" }
-      : { 0.25: "0.25", 0.5: "0.5", 1: "1", 2: "2", 4: "4 Å" };
+    // ticks at distances (per square root of n, or ratios to the structure's mean) 1/4, 1/2, 1, 2 and 4
+    const tickText = {
+      lrsd: ["0.25", "0.5", "1", "2", "d = 4 Å"],
+      persub: ["0.25", "0.5", "1", "2", "d/√n = 4 Å"],
+      nlrsd: ["×¼", "×½", "own mean", "×2", "×4"],
+    }[state.colourBy];
     let ticks = "";
-    for (const d of [0.25, 0.5, 1, 2, 4]) {
+    [0.25, 0.5, 1, 2, 4].forEach((d, i) => {
       const left = (Math.log(d) / CAP + 1) / 2 * 100;
-      const shift = d === 0.25 ? ";transform:translateX(0)" : d === 4 ? ";transform:translateX(-100%)" : "";
-      ticks += '<span style="left:' + left + "%" + shift + '">' + tickText[d] + "</span>";
-    }
+      const shift = i === 0 ? ";transform:translateX(0)" : i === 4 ? ";transform:translateX(-100%)" : "";
+      ticks += '<span style="left:' + left + "%" + shift + '">' + tickText[i] + "</span>";
+    });
+    const withoutN = state.colourBy === "persub" && SUPERPOSED.some((k) => STRUCTURES[k].substitutions === null);
+    const orange = maskLegend();
     byId("legend").innerHTML =
       '<div class="ramp" style="background:linear-gradient(90deg,' + stops.join(",") + ')"></div>' +
       '<div class="ticks">' + ticks + "</div>" +
-      '<div class="swatches">' + swatch("var(--noref)", "no reference residue") + swatch("var(--gap)", "gap") + swatch("var(--refrow)", "reference row") +
-      (state.cutoff === null ? "" : swatch("var(--masked)", "masked: pLDDT below " + state.cutoff)) + "</div>";
+      '<div class="swatches">' + swatch("var(--noref)", "no reference residue" + (withoutN ? ", or identical sequence" : "")) + gap + swatch("var(--refrow)", "reference row") +
+      (orange === "" ? "" : swatch("var(--masked)", orange)) +
+      (LEFT_OUT.length === 0 ? "" : swatch("var(--leftout)", "homolog left out of the superposition")) + "</div>";
   }
 
   // =====================================================================================================
@@ -529,7 +579,7 @@ __3DMOL__
       }
       if (grid.rowHeight >= 7) {
         labelsCtx.font = (shown || pointed ? "600 " : "400 ") + grid.fontSize + "px " + theme.mono;
-        labelsCtx.fillStyle = shown ? theme.ink : theme.soft;
+        labelsCtx.fillStyle = STRUCTURES[k].left_out ? theme.masked : shown ? theme.ink : theme.soft;
         labelsCtx.fillText(STRUCTURES[k].id, grid.labelWidth - 6, y + grid.rowHeight / 2 + 0.5);
       }
     }
@@ -643,9 +693,7 @@ __3DMOL__
     }
     const k = ROWS[cell.r], s = STRUCTURES[k];
     if (cell.j < 0) {
-      tip.textContent = k === REF
-        ? s.id + " (reference)"
-        : s.id + " · identity " + s.identity.toFixed(2) + " · TM-score " + s.tm.toFixed(2) + " over " + s.shared + " shared residues";
+      tip.textContent = homologText(k);
       setMark(-1, k);
     } else {
       const a = grid.columns[cell.j];
@@ -654,6 +702,16 @@ __3DMOL__
     }
     tip.hidden = false;
     placeTip(event);
+  }
+  // Text for a structure: how similar it is to the reference, and why it was left out, if it was.
+  function homologText(k) {
+    const s = STRUCTURES[k];
+    if (k === REF) return s.id + " (reference)";
+    const identity = " · identity " + (s.identity === null ? "unknown" : s.identity.toFixed(2)) + " over " + s.aligned + " aligned residues";
+    if (s.left_out) {
+      return s.id + identity + " · left out: shares " + s.shared + (ANY_MASKED ? " unmasked" : "") + " residues with the reference, fewer than " + DATA.min_shared;
+    }
+    return s.id + identity + " · TM-score " + s.tm.toFixed(2) + " over " + s.shared + " residues";
   }
   // The tooltip next to the pointer, inside the matrix panel.
   function placeTip(event) {
@@ -664,62 +722,50 @@ __3DMOL__
 
   function residueAndDistanceText(k, a) {
     if (!hasResidue(k, a)) return "gap";
-    let text = residueText(k, a);
-    const distance = STRUCTURES[k].distance[a];
-    if (k !== REF && distance === null) text += " · no reference residue";
-    if (k !== REF && distance !== null) text += " · " + distance.toFixed(2) + " Å";
-    if (k !== REF && distance !== null && state.colourBy === "nlrmsd") text += " · nlrmsd " + valueAt(k, a).toFixed(2);
-    const properties = propertiesText(k, a);
-    if (properties !== "") text += " · " + properties;
-    if (isMasked(k, a)) text += " · masked";
+    return [residueText(k, a), distanceText(k, a), measureText(k, a), propertiesText(k, a), maskText(k, a)].filter((x) => x !== "").join(" · ");
+  }
+  // The distance of a residue to the reference's, or why it has none.
+  function distanceText(k, a) {
+    if (k === REF) return "";
+    if (!hasResidue(REF, a)) return "no reference residue";
+    if (STRUCTURES[k].left_out) return "homolog left out";
+    return STRUCTURES[k].distance[a].toFixed(2) + " Å";
+  }
+  // The value coloured, where it is not seen in the distance or in the properties.
+  function measureText(k, a) {
+    if (state.colourBy !== "persub" && state.colourBy !== "nlrsd") return "";
+    const value = valueAt(k, a);
+    return value === null ? "" : MEASURES[state.colourBy] + " " + value.toFixed(2);
     return text;
   }
 
   // =====================================================================================================
-  // The profile, under the matrix and in its columns: the lrmsd (or nlrmsd) of each homolog shown in 3D, masked
-  // residues left out, and their average at each column: the log of the root-mean-square distance over the
-  // homologs shown that have a value there, drawn where there are at least MIN_HOMOLOGS; for nlrmsd, that
-  // average minus its mean over the columns where it is drawn. Under it, bars: how many homologs have a value
-  // at each column. The average is for display; it is not a definition of a family profile.
+  // The plot, under the matrix and in its columns: a line for each homolog shown in 3D, with the values that the matrix
+  // is coloured by. Residues that do not count have none (with pLDDT, every residue has its value).
   // =====================================================================================================
   const PLOT_TOP = 8, PLOT_HEIGHT = 150;
-  const COUNT_TOP = PLOT_TOP + PLOT_HEIGHT + 8, COUNT_HEIGHT = 20;
-  const PROFILE_HEIGHT = COUNT_TOP + COUNT_HEIGHT + 4;
-  const PLOT_RANGE = Math.log(10); // the plot spans distances from 0.1 to 10 Angstrom (nlrmsd: a tenth to 10 times the geometric mean)
-  const MIN_HOMOLOGS = 3;
+  const PROFILE_HEIGHT = PLOT_TOP + PLOT_HEIGHT + 8;
+  const PLOT_RANGE = Math.log(10); // the plot spans distances from 0.1 to 10 Angstrom (nlrsd: a tenth to 10 times the homolog's mean)
   const profileAxisCanvas = byId("profile-axis"), profileCanvas = byId("profile"), profileOverlayCanvas = byId("profile-overlay");
   const profileAxisCtx = profileAxisCanvas.getContext("2d"), profileCtx = profileCanvas.getContext("2d");
   const profileOverlayCtx = profileOverlayCanvas.getContext("2d");
   let profile = null; // set by computeProfile()
 
-  // The homologs shown, their values at each matrix position j (null: none, or masked), and at each j the
-  // average and the number of homologs with a value. The average is always taken over the squared distances;
-  // for nlrmsd it is then shifted by its own mean, not built from the homologs' nlrmsd.
+  // The homologs shown that have some value, and their values at each matrix position j (null: none).
   function computeProfile() {
-    const homologs = DATA.order.filter((k) => state.shown.has(k));
     const values = new Map();
-    for (const k of homologs) values.set(k, grid.columns.map((a) => (isMasked(k, a) ? null : valueAt(k, a))));
-    const average = [], count = [];
-    for (let j = 0; j < grid.columns.length; j++) {
-      const a = grid.columns[j];
-      let sum = 0, n = 0;
-      for (const k of homologs) {
-        if (values.get(k)[j] === null) continue;
-        sum += Math.exp(2 * lrmsdAt(k, a));
-        n += 1;
-      }
-      count.push(n);
-      average.push(n >= MIN_HOMOLOGS ? 0.5 * Math.log(sum / n) : null);
+    for (const k of DATA.order.filter((k) => state.shown.has(k))) {
+      const line = grid.columns.map((a) => (state.colourBy !== "plddt" && maskText(k, a) !== "" ? null : valueAt(k, a)));
+      if (line.some((value) => value !== null)) values.set(k, line);
     }
-    if (state.colourBy === "nlrmsd") {
-      const drawn = average.filter((x) => x !== null);
-      const mean = drawn.reduce((total, x) => total + x, 0) / drawn.length;
-      for (let j = 0; j < average.length; j++) if (average[j] !== null) average[j] -= mean;
-    }
-    profile = { homologs, values, average, count };
+    profile = { homologs: [...values.keys()], values };
   }
 
-  function plotY(value) { return PLOT_TOP + (1 - (value + PLOT_RANGE) / (2 * PLOT_RANGE)) * PLOT_HEIGHT; }
+  // The height of a value in the plot: pLDDT from 0 to 100, or the log of a distance.
+  function plotY(value) {
+    const share = state.colourBy === "plddt" ? value / 100 : (value + PLOT_RANGE) / (2 * PLOT_RANGE);
+    return PLOT_TOP + (1 - share) * PLOT_HEIGHT;
+  }
   function columnX(j) { return (cellLeft(j) + cellRight(j)) / 2; }
 
   // A line through the values at the matrix positions, broken where there is none; a short dash where a value
@@ -756,47 +802,30 @@ __3DMOL__
     ctx.clearRect(0, 0, grid.width, PROFILE_HEIGHT);
     axis.clearRect(0, 0, grid.labelWidth, PROFILE_HEIGHT);
 
-    // grid lines at distances (nlrmsd: ratios to the geometric mean) 0.1, 0.25, 0.5, 1, 2, 4 and 10
+    // grid lines at distances (nlrsd: ratios to the homolog's mean) 0.1, 0.25, 0.5, 1, 2, 4 and 10, or at pLDDTs
     ctx.strokeStyle = theme.line;
     ctx.lineWidth = 1;
     axis.fillStyle = theme.soft;
     axis.font = "10.5px " + theme.mono;
     axis.textAlign = "right";
     axis.textBaseline = "middle";
-    for (const d of [0.1, 0.25, 0.5, 1, 2, 4, 10]) {
-      const y = Math.round(plotY(Math.log(d))) + 0.5;
+    const plddt = state.colourBy === "plddt";
+    for (const d of plddt ? [0, 50, 70, 90, 100] : [0.1, 0.25, 0.5, 1, 2, 4, 10]) {
+      const y = Math.round(plotY(plddt ? d : Math.log(d))) + 0.5;
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(grid.width, y); ctx.stroke();
-      const text = state.colourBy === "nlrmsd" ? "×" + d : d === 10 ? "10 Å" : String(d);
+      const text = state.colourBy === "nlrsd" ? "×" + d : state.colourBy === "lrsd" && d === 10 ? "10 Å" : String(d);
       axis.fillText(text, grid.labelWidth - 6, y);
     }
-    axis.fillText("n", grid.labelWidth - 6, COUNT_TOP + COUNT_HEIGHT / 2);
 
-    // the homologs, then their average on top
     ctx.strokeStyle = theme.soft;
     ctx.globalAlpha = 0.6;
     ctx.lineWidth = 1;
     for (const k of profile.homologs) drawLine(ctx, profile.values.get(k));
     ctx.globalAlpha = 1;
-    ctx.strokeStyle = theme.ink;
-    ctx.lineWidth = 2.2;
-    drawLine(ctx, profile.average);
 
-    // the number of homologs with a value, as a share of the homologs shown
-    ctx.fillStyle = theme.soft;
-    ctx.globalAlpha = 0.55;
-    for (let j = 0; j < profile.count.length; j++) {
-      if (profile.count[j] === 0) continue;
-      const height = profile.count[j] / profile.homologs.length * COUNT_HEIGHT;
-      ctx.fillRect(cellLeft(j), COUNT_TOP + COUNT_HEIGHT - height, Math.max(1, cellRight(j) - cellLeft(j)), height);
-    }
-    ctx.globalAlpha = 1;
-
-    const shift = state.colourBy === "nlrmsd" ? ", minus its mean over the columns where it is drawn" : "";
-    byId("profile-note").textContent = "Profile: thin lines, the " + state.colourBy + " of the " + profile.homologs.length +
-      " homologs shown in 3D" + (state.cutoff === null ? "" : ", masked residues left out") +
-      "; thick line, their average: log of the root-mean-square distance over those with a value, where at least " +
-      MIN_HOMOLOGS + shift + "; bars (n), how many have a value." +
-      (profile.homologs.length < MIN_HOMOLOGS ? " Show at least " + MIN_HOMOLOGS + " homologs to see the average." : "");
+    const what = { lrsd: "distance to the reference, d", persub: "d/√n, n substitutions per site", nlrsd: "distance to the reference, relative to the homolog's mean", plddt: "pLDDT" }[state.colourBy];
+    byId("profile-note").textContent = "One line per homolog shown in 3D: " + what + (plddt ? "" : ", on a log scale") +
+      (maskLegend() === "" ? "." : ". Orange residues have no value.");
   }
 
   // The line of the homolog pointed at, and the marked column.
@@ -812,10 +841,10 @@ __3DMOL__
     if (!grid.indexOfColumn.has(state.markColumn)) return;
     const x = Math.round(columnX(grid.indexOfColumn.get(state.markColumn))) + 0.5;
     ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(x, PLOT_TOP); ctx.lineTo(x, COUNT_TOP + COUNT_HEIGHT); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x, PLOT_TOP); ctx.lineTo(x, PLOT_TOP + PLOT_HEIGHT); ctx.stroke();
   }
 
-  // Pointing at the profile marks the column, and the homolog whose line is nearest (within 5 pixels).
+  // Pointing at the plot marks the column, and the homolog whose line is nearest (within 5 pixels).
   profileOverlayCanvas.addEventListener("pointermove", (event) => {
     const box = profileOverlayCanvas.getBoundingClientRect();
     const x = event.clientX - box.left, y = event.clientY - box.top;
@@ -830,15 +859,9 @@ __3DMOL__
     }
     state.pinned = false;
     setMark(a, nearest);
-    if (nearest >= 0) {
-      tip.textContent = STRUCTURES[nearest].id + " · " + columnText(a) + " · " + residueAndDistanceText(nearest, a);
-    } else if (profile.average[j] === null) {
-      tip.textContent = columnText(a) + " · no average: " + profile.count[j] + " homologs with a value";
-    } else {
-      const ratio = Math.exp(profile.average[j]);
-      tip.textContent = columnText(a) + " · average " + (state.colourBy === "nlrmsd" ? "×" + ratio.toFixed(2) : ratio.toFixed(2) + " Å") +
-        " over " + profile.count[j] + " homologs";
-    }
+    tip.textContent = nearest >= 0
+      ? STRUCTURES[nearest].id + " · " + columnText(a) + " · " + residueAndDistanceText(nearest, a)
+      : columnText(a);
     tip.hidden = false;
     placeTip(event);
   });
@@ -1102,14 +1125,9 @@ __3DMOL__
     const table = document.createElement("table");
     for (const line of lines) {
       const k = line.k, s = STRUCTURES[k], present = hasResidue(k, a);
-      let distance = "", nlrmsd = "";
-      if (k !== REF && present) {
-        distance = s.distance[a] === null ? "no ref. residue" : s.distance[a].toFixed(2) + " Å";
-        if (state.colourBy === "nlrmsd" && s.distance[a] !== null) nlrmsd = "nlrmsd " + valueAt(k, a).toFixed(2);
-      }
-      const properties = present ? propertiesText(k, a) : "";
-      const notes = [isMasked(k, a) ? "masked" : "", line.shown ? "" : "not shown"].filter((x) => x !== "").join(", ");
-      const texts = [s.id + (k === REF ? " (ref)" : ""), present ? residueText(k, a) : "gap", distance, nlrmsd, properties, notes];
+      const notes = [present ? maskText(k, a) : "", line.shown ? "" : "not shown"].filter((x) => x !== "").join(", ");
+      const texts = [s.id + (k === REF ? " (ref)" : ""), present ? residueText(k, a) : "gap"].concat(
+        present ? [distanceText(k, a), measureText(k, a), propertiesText(k, a)] : ["", "", ""], notes);
       const row = document.createElement("tr");
       if (k === state.markStructure) row.classList.add("pointed");
       if (!line.shown) row.classList.add("hidden");
@@ -1262,9 +1280,9 @@ __3DMOL__
       first: (() => { const x = m.model.selectedAtoms({ atom: "CA" })[0]; return [x.x, x.y, x.z]; })(),
     })),
     marks: () => markCount,
-    // the profile: the homologs in it, and at each matrix position the average and the number of homologs
-    profile: () => ({ homologs: profile.homologs.slice(), average: profile.average.slice(), count: profile.count.slice() }),
-    masked: (k, a) => isMasked(k, a),
+    // the plot: the homologs in it, and the values of one at each matrix position
+    profile: () => ({ homologs: profile.homologs.slice(), values: profile.homologs.map((k) => profile.values.get(k).slice()) }),
+    maskText, homologText, residueAndDistanceText,
     colours: (k, a) => ({ matrix: cellColour(k, a), in3D: colourIn3D(k, a) }),
     // each structure shown: its letters in the alignment panel, all blocks joined
     alignmentRows: () => models.map((m) => [...msa.querySelectorAll('.c[data-structure="' + m.structure + '"]')].map((c) => c.textContent).join("")),

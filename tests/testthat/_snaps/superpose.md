@@ -1,14 +1,14 @@
 # a homolog sharing too few residues is left out, and the others are fitted as without it
 
     Code
-      fit <- fit_to_reference(family)
+      x <- superpose(structures)
     Message
       Left out 1 of 2 homologs, sharing fewer than 22 residues with the reference: short (21).
 
 # it is an error when every homolog shares too few residues
 
     Code
-      fit_to_reference(family)
+      superpose(structures)
     Condition
       Error:
       ! Every homolog shares fewer than 22 residues with the reference.
@@ -16,31 +16,31 @@
 # bad arguments are errors
 
     Code
-      fit_to_reference(list(ca = 1))
+      superpose(list(ca = 1))
     Condition
       Error:
-      ! `family` must come from `read_family()`.
+      ! `structures` must come from `read_structures()`.
 
 ---
 
     Code
-      fit_to_reference(family, reference = "nope")
+      superpose(structures, reference = "nope")
     Condition
       Error:
-      ! `reference` must be one structure of the family, by position or identifier.
+      ! `reference` must be one protein of the alignment, by position or identifier.
 
 ---
 
     Code
-      fit_to_reference(family, reference = 3)
+      superpose(structures, reference = 3)
     Condition
       Error:
-      ! `reference` must be one structure of the family, by position or identifier.
+      ! `reference` must be one protein of the alignment, by position or identifier.
 
 ---
 
     Code
-      fit_to_reference(family, min_shared = 3)
+      superpose(structures, min_shared = 3)
     Condition
       Error:
       ! `min_shared` must be a whole number, at least 4.
@@ -48,7 +48,7 @@
 ---
 
     Code
-      fit_to_reference(family, min_shared = 22.5)
+      superpose(structures, min_shared = 22.5)
     Condition
       Error:
       ! `min_shared` must be a whole number, at least 4.

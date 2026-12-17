@@ -20,7 +20,7 @@
 #   - the proteins with keep = True in her table are exactly those of her alignment, her fasta and her CIF files,
 #     and the table names exactly one reference among them
 #   - the aligned sequences, without gaps, are her fasta sequences
-#   - read_family() reads the new folder, which checks that each aligned sequence is the sequence of the residues
+#   - read_structures() reads the new folder, which checks that each aligned sequence is the sequence of the residues
 #     in its file
 #   - every model that 01_download.R also downloaded from the AlphaFold DB (data-raw/downloads/afdb) has the same
 #     atoms as that file: the same order, names, residues, coordinates, occupancies and B-factors
@@ -100,7 +100,7 @@ one_family <- function(family) {
 
   # read back as the explorations read it
   properties <- utils::read.csv(file.path(folder, "properties.csv"), colClasses = c(insert = "character"))
-  fam <- read_family(file.path(folder, "alignment.fasta"), data.frame(id = ids, file = files), properties)
+  fam <- read_structures(data.frame(id = ids, file = files), read_alignment(file.path(folder, "alignment.fasta")), properties)
   if (anyNA(fam$properties$plddt[!is.na(fam$ca[, 1, ])])) stop("family ", family, ": a residue without pLDDT")
 
   # against the PDB files downloaded from the AlphaFold DB, where there is one
@@ -116,7 +116,7 @@ one_family <- function(family) {
       if (!identical(new[[part]], old[[part]])) stop(id, ": ", part, " differs from the downloaded model")
     }
   }
-  data.frame(family = family, structures = length(ids), columns = ncol(fam$alignment), reference = ids[1],
+  data.frame(family = family, structures = length(ids), columns = ncol(fam$resno), reference = ids[1],
              reference_residues = sum(!is.na(fam$ca[1, 1, ])), compared_with_download = length(both),
              megabytes = round(sum(file.size(list.files(folder, full.names = TRUE))) / 1e6, 1))
 }

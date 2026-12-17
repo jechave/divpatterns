@@ -4,52 +4,56 @@
 \alias{mask_plddt}
 \title{Mask residues of low pLDDT}
 \usage{
-mask_plddt(family, cutoff = 70)
+mask_plddt(structures, cutoff = 70)
 }
 \arguments{
-\item{family}{A family from \code{\link[=read_family]{read_family()}}, read with a property named
-\code{plddt}.}
+\item{structures}{Structures from \code{\link[=read_structures]{read_structures()}}, read with a property
+named \code{plddt}.}
 
 \item{cutoff}{Residues with a pLDDT below \code{cutoff} are masked; a residue at
 the cutoff is kept. A number from 0 to 100.}
 }
 \value{
-The family, of class \code{divpatterns_family}, with the coordinates of
-the masked residues set to \code{NA}, and one more element, \code{masked}: a logical
-matrix with one row per structure and one column per alignment column,
-\code{TRUE} where a residue was masked.
+The structures, with the coordinates of the masked residues set to
+\code{NA}, and two more elements:
+\itemize{
+\item \code{masked}: a logical matrix with one row per structure and one column per
+alignment column, \code{TRUE} where a residue was masked.
+\item \code{before_mask}: a list with the coordinates \code{ca}, \code{n}, \code{c} and \code{o} of
+every residue, which \code{\link[=view_superposition]{view_superposition()}} needs to show the masked ones.
+}
 }
 \description{
 Removes the coordinates of residues whose pLDDT is below a cutoff, so that
-they count neither in the superposition nor in the profile. It is meant to
-be used before \code{\link[=fit_to_reference]{fit_to_reference()}}:
-\code{read_family()} -> \code{mask_plddt()} -> \code{fit_to_reference()} ->
-\code{\link[=site_profile]{site_profile()}}.
+they count neither in the superposition nor in the contrasts and the
+profile. It must be used before \code{\link[=superpose]{superpose()}}:
+\code{\link[=read_structures]{read_structures()}} -> \code{mask_plddt()} -> \code{\link[=superpose]{superpose()}}.
 }
 \details{
 A masked residue keeps its place in the alignment, its residue number and
 its name; its Calpha, N, C and O coordinates become \code{NA}, so every function
-treats it like a residue without coordinates. The sequences are not
-changed, so the default tree of \code{\link[=site_profile]{site_profile()}} is the same with or without
-the mask.
+treats it like a residue without coordinates. The alignment is not
+changed, so the tree of \code{\link[=sequence_tree]{sequence_tree()}} is the same with or without the
+mask.
 
 The reference is masked like any other structure: a residue of the
-reference below the cutoff has no value in the profile.
+reference below the cutoff has no contrasts, and no value in the profile.
 
-A structure without any pLDDT value (an experimental structure in a mixed
-family) is not masked. A structure with pLDDT values at some residues and
-not at others is an error, as is a family without a \code{plddt} property.
+A structure without any pLDDT value (an experimental structure among
+models) is not masked. A structure with pLDDT values at some residues and
+not at others is an error, as is the lack of a \code{plddt} property.
 
 Masking before the superposition, not after, keeps coordinates judged
 unreliable from setting the rotation.
 }
 \examples{
 \dontrun{
-family <- read_family("family.fasta", files, properties = plddt_table)
-fit <- fit_to_reference(mask_plddt(family, cutoff = 70), reference = "1abc_A")
-profile <- site_profile(fit)
+structures <- read_structures(files, alignment, properties = plddt_table)
+structures <- mask_plddt(structures, cutoff = 70)
+superposition <- superpose(structures, reference = "1abc_A")
+view_superposition(superposition) # shows the masked residues in orange
 }
 }
 \seealso{
-\code{\link[=read_family]{read_family()}}, \code{\link[=fit_to_reference]{fit_to_reference()}}, \code{\link[=site_profile]{site_profile()}}
+\code{\link[=read_structures]{read_structures()}}, \code{\link[=superpose]{superpose()}}
 }

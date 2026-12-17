@@ -1,5 +1,5 @@
 # Write the pLDDT of every AlphaFold model in dev/data (built by 02_prepare.R) as a property table, for
-# read_family(properties = ...): dev/data/<set>/<family>/properties.csv, for the two sets of AlphaFold models
+# read_structures(properties = ...): dev/data/<set>/<family>/properties.csv, for the two sets of AlphaFold models
 # (crystal_models and uniprot_models), with columns id, resno, insert and plddt, one row per residue.
 #
 # AlphaFold writes each residue's pLDDT in the B-factor column of its atoms (the same value for all the atoms

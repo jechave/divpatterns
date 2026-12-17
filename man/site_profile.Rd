@@ -4,140 +4,56 @@
 \alias{site_profile}
 \title{Profile of structural divergence along the reference's residues}
 \usage{
-site_profile(fit, tree = NULL, cores = 1)
+site_profile(contrasts)
 }
 \arguments{
-\item{fit}{A fit from \code{\link[=fit_to_reference]{fit_to_reference()}}.}
-
-\item{tree}{Optional. A tree of class \code{phylo} whose tip labels are
-identifiers of the family. By default, a neighbour-joining tree of the
-sequences (see the section Tree).}
-
-\item{cores}{The number of processes to compute residues in parallel, with
-\code{\link[parallel:mclapply]{parallel::mclapply()}}. More than 1 is not possible on Windows.}
+\item{contrasts}{Contrasts from \code{\link[=site_contrasts]{site_contrasts()}}.}
 }
 \value{
-A list of class \code{divpatterns_profile}:
+A data frame with one row per residue of the reference:
 \itemize{
-\item \code{profile}: a data frame with one row per residue of the reference:
-\code{column} (alignment column), \code{resno} and \code{insert} (the reference's
-residue number and insertion code), \code{n_structures} (structures present),
-\code{n_tree_nodes}, \code{mean_log_contrast}, \code{var_log_contrast},
-\code{se}, \code{lower}, \code{upper}, and \code{reason}, which is \code{NA} for a residue with a
-value and says why for a residue without one (whose values are then
-\code{NA}).
-\item \code{tree_nodes}: a list with one numeric vector per row of \code{profile}: the
-log contrast length at each tree node (empty for a residue without a
-value).
-\item \code{left_out}: a data frame of the structures left out of the tree, with
-columns \code{id} and \code{reason}.
-\item \code{tree}: the tree used, after the adjustments.
-\item \code{fit}: the fit, with the superposed coordinates.
+\item \code{column}: the alignment column.
+\item \code{resno}, \code{insert}: the reference's residue number and insertion code.
+\item \code{n_nodes}: the number of tree nodes with a contrast, one less than the
+number of structures with coordinates.
+\item \code{mlrsc}: the mean of \code{lrsc} over those nodes.
+\item \code{var_lrsc}: the variance of \code{lrsc} over those nodes.
+\item \code{se}: the standard error of \code{mlrsc}.
 }
+
+A residue without contrasts (see \code{\link[=site_contrasts]{site_contrasts()}}) has 0 in \code{n_nodes} and
+\code{NA} in the values.
 }
 \description{
-For each residue of the reference, measures how much the homologs' Calpha
-positions diverge along a tree of the family, as the mean over the tree's
-nodes of the log length of Felsenstein's contrasts.
+Averages the contrasts of each residue into one value that measures how much
+the structures diverge there: \code{mlrsc}, the mean over the tree's nodes of
+\code{lrsc = log(sqrt(sc))}, where \code{sc} is the squared contrast.
 }
-\section{Method}{
+\details{
+Under Brownian motion of each coordinate with rate \code{sigma^2} along the tree,
+\code{mlrsc} estimates \code{log(sigma) + (digamma(3/2) + log(2)) / 2}, and \code{var_lrsc}
+estimates \code{trigamma(3/2) / 4}, about 0.234.
 
-The structures are those of \code{fit}, superposed onto the reference by
-\code{\link[=fit_to_reference]{fit_to_reference()}}. At each residue of the reference (each alignment
-column where the reference has a residue):
-\enumerate{
-\item \strong{Structures present.} Those with a residue in that column and in the
-tree.
-\item \strong{Contrasts.} On the tree pruned to the structures present (and made
-binary, any multifurcation resolved by zero-length branches), the
-standardized contrasts of each Calpha coordinate (Felsenstein 1985,
-\code{\link[ape:pic]{ape::pic()}}). The contrast length at a tree node is the length of the
-vector of its three contrasts. A tree of \code{n} structures has \code{n - 1}
-such nodes.
-\item \strong{Profile.} \code{mean_log_contrast} is the mean over the tree nodes of the
-log contrast length, and \code{var_log_contrast} its variance.
+The level of the profile depends on the units of the tree's branch lengths.
+Differences between residues do not, as long as the same structures have
+coordinates at both.
 }
-
-A residue with fewer than 3 structures present has no value, and its
-\code{reason} says so.
-
-Every structure present at a residue contributes to it, however far it is
-from the others: the function does not detect wrong coordinates (a
-low-confidence segment of a model, a disordered region, a misaligned
-segment). Coordinates that should not count must be set to \code{NA} in the
-family's Calpha coordinates before \code{\link[=fit_to_reference]{fit_to_reference()}} (\code{\link[=mask_plddt]{mask_plddt()}} does
-it for residues of low pLDDT); the structure is then treated as having no
-residue there. The log contrast length at every
-tree node is returned in \code{tree_nodes}, for other summaries than the mean
-(the median, quantiles).
-
-Under Brownian motion of each coordinate with rate \code{sigma^2} along a tree
-with the given branch lengths, the squared contrast length is
-\code{sigma^2} times a chi-squared variable with 3 degrees of freedom, so
-\code{mean_log_contrast} estimates \code{log(sigma) + (digamma(3/2) + log(2)) / 2}
-and \code{var_log_contrast} estimates \code{trigamma(3/2) / 4}, about 0.234.
-}
-
-\section{Tree}{
-
-Without \code{tree}, the tree is built by neighbour joining (\code{\link[ape:nj]{ape::nj()}}) on
-\code{-log(identity)}, the identity of each pair of sequences being the share of
-identical residues among the columns where both have one. Two adjustments
-are made, and reported in \code{left_out}:
-\itemize{
-\item Of each set of structures whose sequences are identical over the columns
-they share, only one is kept: the reference if it is in the set, otherwise
-the one with the most residues. Their distance is 0, and a contrast
-between them would divide by 0.
-\item A branch of negative length is set to 0 and its length is added to its
-sister branch, so that the distance between the two sides is unchanged
-(Kuhner and Felsenstein 1994). Where the negative branch leads to a single
-structure and is longer than its sister, that structure is left out and
-the tree rebuilt, unless that structure is the reference, which is an
-error. Any other negative branch is an error.
-}
-
-A \code{tree} given by the user is used as it is. Its tip labels must be
-identifiers of the family, the reference among them; structures not in the
-tree are left out (so a subtree gives the profile of a clade). Its branch
-lengths must be finite and not negative.
-}
-
 \section{Uncertainty}{
 
-\code{se} is \code{sqrt(var_log_contrast / n_tree_nodes)}, and \code{lower} and \code{upper}
-are \code{mean_log_contrast - qnorm(0.975) * se} and
-\code{mean_log_contrast + qnorm(0.975) * se}. This treats the tree nodes as
-independent, which holds for contrasts under Brownian motion on the true
-tree. The tree is estimated, and in the AlphaFold families this was
-developed on, \code{var_log_contrast} was above the Brownian-motion value at
-every residue studied; whether the interval holds 95\% of the time has not
-been checked.
-}
-
-\section{Units}{
-
-The contrast length is in the units of the coordinates divided by the
-square root of the tree's branch-length units, so the profile's level
-depends on the tree. Differences between residues do not, as long as the
-same structures are present at both.
+\code{se} is \code{sqrt(var_lrsc / n_nodes)}, and \code{mlrsc} plus and minus \code{1.96 * se} is
+an approximate 95\% interval. It treats the nodes as independent, which holds
+for contrasts under Brownian motion on the true tree. The tree is estimated,
+and in the AlphaFold families this was developed on, \code{var_lrsc} was above the
+Brownian-motion value at every residue studied; whether the interval holds
+95\% of the time has not been checked.
 }
 
 \examples{
 \dontrun{
-fit <- fit_to_reference(family, reference = "1abc_A")
-profile <- site_profile(fit)
-plot(profile$profile$resno, profile$profile$mean_log_contrast, type = "l")
+profile <- site_profile(contrasts)
+plot_profile(profile)
 }
-}
-\references{
-Felsenstein J (1985). Phylogenies and the comparative method. \emph{The American
-Naturalist} 125: 1-15.
-
-Kuhner MK, Felsenstein J (1994). A simulation comparison of phylogeny
-algorithms under equal and unequal evolutionary rates. \emph{Molecular Biology
-and Evolution} 11: 459-468.
 }
 \seealso{
-\code{\link[=fit_to_reference]{fit_to_reference()}}, \code{\link[=mask_plddt]{mask_plddt()}}
+\code{\link[=site_contrasts]{site_contrasts()}}, \code{\link[=plot_profile]{plot_profile()}}
 }

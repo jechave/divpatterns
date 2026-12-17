@@ -8,8 +8,9 @@ divpatterns is a library of functions to calculate and analyse patterns of
 protein evolutionary divergence at the sequence, structure and motion levels,
 from homologous proteins, given their structures and a sequence alignment.
 
-The package is in early development. Version 0.1.0 shows a family of
-homologous structures in the browser.
+The package is in early development. It calculates the profile of structural
+divergence of a family, residue by residue, and shows the superposed structures
+in the browser.
 
 ## Installation
 
@@ -18,7 +19,7 @@ homologous structures in the browser.
 pak::pak("jechave/divpatterns")
 ```
 
-## Viewing a family
+## From the files to the profile
 
 You need a sequence alignment (FASTA), one structure file (PDB format, one
 chain) per aligned sequence, and a table that gives the file of each sequence,
@@ -29,54 +30,114 @@ sequence of the residues in its file.
 library(divpatterns)
 
 files <- data.frame(
-  id = c("1abc_A", "2def_B", "3ghi_A"),
-  file = c("1abc_A.pdb", "2def_B.pdb", "3ghi_A.pdb")
+  id = c("1abc_A", "2def_B", "3ghi_A", "4jkl_A"),
+  file = c("1abc_A.pdb", "2def_B.pdb", "3ghi_A.pdb", "4jkl_A.pdb")
 )
-family <- read_family("family.fasta", files)
-fit <- fit_to_reference(family, reference = "1abc_A")
-view_family(fit, title = "My family")
+
+alignment     <- read_alignment("family.fasta")
+tree          <- sequence_tree(alignment)
+
+structures    <- read_structures(files, alignment)
+superposition <- superpose(structures, reference = "1abc_A")
+
+contrasts     <- site_contrasts(superposition, tree)
+profile       <- site_profile(contrasts)
+
+plot_profile(profile)
 ```
 
-`read_family()` places every residue of every structure in its alignment
-column.
+| Object | What it is | Made from |
+|---|---|---|
+| `alignment` | the aligned sequences | the FASTA file |
+| `tree` | the tree of the sequences | the alignment, or another program |
+| `structures` | the coordinates, each residue in its alignment column | the structure files and the alignment |
+| `superposition` | the structures moved onto the reference, with their TM-scores and distances to it | the structures |
+| `contrasts` | a table: one row per residue and node of the tree | the superposition and the tree |
+| `profile` | a table: one row per residue | the contrasts |
 
-`fit_to_reference()` superposes each homolog on the reference by the TM-score
-superposition, on the residues they share, and gives each homolog's distance to
-the reference at every alignment column.
+A contrast compares the positions of a residue on the two sides of a node of
+the tree, taking into account the length of the branches between them
+(Felsenstein 1985). `contrasts` has the squared contrast, `sc`, and
+`lrsc = log(sqrt(sc))`. The profile, `mlrsc`, is the mean of `lrsc` over the
+nodes.
 
-`view_family()` writes one HTML file and opens it. The matrix of distances to
-the reference (homologs by alignment columns) is linked to the 3D superposition
-and to the alignment of the chains shown. Point at a cell to mark that residue
-in 3D; click a row to show or hide that homolog.
+`sequence_tree()` builds a neighbour-joining tree. A tree from another program
+can take its place: `tree <- ape::read.tree("family.nwk")`. See
+`?site_contrasts` for what it must satisfy. If the reference is not the first
+protein of the alignment, give it to `sequence_tree()` too.
+
+With a large family, `superpose(structures, cores = 12)` superposes 12 homologs
+at the same time (not on Windows).
+
+## Plots
+
+``` r
+active_site <- c(57, 102, 195) # residue numbers of the reference
+
+plot_contrasts(contrasts, tree, mark = active_site)
+plot_distributions(contrasts, mark = active_site)
+plot_profile(profile, mark = active_site)
+```
+
+- `plot_contrasts()` draws `lrsc` at every node (rows, by clade) and residue. It
+  shows which nodes have the high values.
+- `plot_distributions()` draws how the nodes' `lrsc` is distributed at each
+  residue.
+- `plot_profile()` draws `mlrsc` plus and minus `1.96 * se`, and the number of
+  nodes at each residue.
+
+They have the same residue axis and are `ggplot2` plots, so the patchwork
+package can stack them:
+`plot_contrasts(contrasts, tree) / plot_distributions(contrasts) / plot_profile(profile)`.
+
+## Masking residues of low pLDDT
+
+Residue properties, such as pLDDT or B-factors, are given to
+`read_structures()` as a table with one row per residue: the columns `id`,
+`resno` and `insert` say which residue (by the id of its sequence, and its
+residue number and insertion code in its file), and each further column is a
+property. With a property named `plddt`, `mask_plddt()` removes the coordinates
+of the residues below a cutoff, so that they count neither in the superposition
+nor in the contrasts:
+
+``` r
+properties    <- read.csv("properties.csv") # columns id, resno, insert, plddt
+structures    <- read_structures(files, alignment, properties)
+structures    <- mask_plddt(structures, cutoff = 70)
+superposition <- superpose(structures, reference = "1abc_A")
+```
+
+## Viewing the superposition
+
+``` r
+view_superposition(superposition, title = "My family")
+```
+
+`view_superposition()` writes one HTML file and opens it. It is meant for
+looking at the structures and finding odd ones. The matrix of distances to the
+reference (homologs by alignment columns) is linked to the 3D superposition, to
+the alignment of the chains shown, and to a plot with one line per homolog
+shown. Point at a cell to mark that residue in 3D; click a row to show or hide
+that homolog.
+
+| Colour by | What it is | What it shows |
+|---|---|---|
+| lrsd | `log(d)`, `d` the distance to the reference | homologs that are far |
+| lrsd per substitution | `log(d / sqrt(n))`, `n = -log(sequence identity)` | homologs that are far for how much their sequence has diverged |
+| nlrsd | `lrsd` minus the homolog's mean | segments that are odd for that homolog |
+| pLDDT | the property named `plddt`, if there is one | segments of low confidence |
+
+These values compare each homolog with the reference. They are not the contrasts
+of the tree, nor the profile.
+
+Residues that did not count are shown too: in orange, those masked by
+`mask_plddt()`, and in light orange, in the last rows, the homologs that
+`superpose()` left out for sharing too few residues with the reference. Point at
+them to see why. The buttons *Highlight pLDDT below* show which residues
+`mask_plddt()` would remove with another cutoff, without changing the
+superposition.
 
 The file holds its data and the 3Dmol.js library, so it works offline and can
 be sent as it is. Cartoons need N, C and O atoms; chains with Calpha only are
-drawn as traces.
-
-## Residue properties and the pLDDT mask
-
-Residue properties, such as pLDDT or B-factors, are given to `read_family()` as
-a table with one row per residue: the columns `id`, `resno` and `insert` say
-which residue (by the id of its sequence, and its residue number and insertion
-code in its file), and each further column is a property.
-
-``` r
-properties <- read.csv("properties.csv") # columns id, resno, insert, plddt
-family <- read_family("family.fasta", files, properties)
-```
-
-The page shows the values of every property when pointing at a residue. With a
-property named `plddt`, a mask can be set at pLDDT 50, 70, 80 or 90: a
-homolog's cell is masked when the homolog or the reference has a pLDDT below
-the cutoff there. Masked residues are orange in the matrix and in 3D, and are
-left out of the profile plot. The mask does not change the fit.
-
-## The profile plot
-
-Under the matrix, in the same columns, a plot shows the lrmsd (or nlrmsd) of
-each homolog shown in 3D as a thin line, and their average as a thick line: the
-log of the root-mean-square distance over the homologs shown with a value at
-the column, where there are at least 3 (for nlrmsd, that average minus its
-mean over the columns where it is drawn). Bars under it count those homologs.
-The average is computed in the page for display; it is not a definition of a
-family profile.
+drawn as traces. The values of every residue property are shown when pointing at
+a residue.
