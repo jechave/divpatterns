@@ -19,6 +19,18 @@ in the browser.
 pak::pak("jechave/divpatterns")
 ```
 
+## Getting started
+
+The vignette goes through the whole calculation with a real family, included in
+the package, and explains each step:
+
+``` r
+vignette("divpatterns")
+```
+
+To have it, install the package with
+`remotes::install_github("jechave/divpatterns", build_vignettes = TRUE)`.
+
 ## From the files to the profile
 
 You need a sequence alignment (FASTA), one structure file (PDB format, one

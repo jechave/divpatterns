@@ -1,0 +1,301 @@
+---
+title: "From structures to a profile of divergence"
+output:
+  rmarkdown::html_vignette:
+    toc: true
+vignette: >
+  %\VignetteIndexEntry{From structures to a profile of divergence}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7, fig.height = 3.2, out.width = "100%", dpi = 110)
+```
+
+Homologous proteins have similar structures, but not identical ones. Some parts
+of the structure hardly change over evolution, and others change a lot.
+divpatterns measures this residue by residue, from the structures of a family of
+proteins and the alignment of their sequences. The result is a **profile of
+structural divergence**: one value for each residue of a reference protein, high
+where the structures have diverged much and low where they have not.
+
+The calculation has five steps:
+
+1. **Read** the alignment and the structures.
+2. **Superpose** every structure on a reference, and look at the result.
+3. **Mask** the residues whose coordinates are not reliable, if any.
+4. Calculate the **contrasts**: compare the structures along the tree of the
+   family.
+5. Average the contrasts of each residue into the **profile**.
+
+This vignette goes through them with one family.
+
+```{r}
+library(divpatterns)
+```
+
+## The example family
+
+The package comes with the structures of human FKBP12, a small enzyme of 108
+residues, and 20 of its homologs. They are models predicted by AlphaFold, and
+they have only their backbone atoms. Human FKBP12 is the first protein of the
+alignment, and will be the reference.
+
+```{r}
+folder <- system.file("extdata/fkbp", package = "divpatterns")
+head(list.files(folder))
+```
+
+To use your own family you need the same: an alignment in a FASTA file, and one
+PDB file, with one chain, for each aligned sequence.
+
+## 1. Read the alignment and the structures
+
+```{r}
+alignment <- read_alignment(file.path(folder, "alignment.fasta"))
+dim(alignment)
+```
+
+The alignment is a matrix of letters, with a row for each protein and a column
+for each position. The structures are read with a table that says which file has
+the structure of each protein:
+
+```{r}
+ids <- rownames(alignment)
+files <- data.frame(id = ids, file = file.path(folder, paste0(ids, ".pdb")))
+head(ids)
+```
+
+AlphaFold gives each residue a confidence from 0 to 100, the pLDDT, and writes
+it in the B-factor column of its files. We put it in a table, with one row for
+each residue, so that it can be used later. With crystal structures this is not
+needed.
+
+```{r}
+plddt_of <- function(id, file) {
+  atoms <- bio3d::read.pdb(file)$atom
+  ca <- atoms[atoms$elety == "CA", ]
+  data.frame(id = id, resno = ca$resno, insert = ca$insert, plddt = ca$b)
+}
+plddt <- do.call(rbind, Map(plddt_of, ids, files$file))
+rownames(plddt) <- NULL
+head(plddt, 3)
+
+structures <- read_structures(files, alignment, properties = plddt)
+structures
+```
+
+`read_structures()` places each residue in its column of the alignment. From
+here on, two residues correspond to each other if they are in the same column.
+
+## 2. Superpose the structures
+
+The files place each protein anywhere in space. To compare them, `superpose()`
+moves every homolog onto the reference:
+
+```{r}
+unmasked <- superpose(structures, reference = "AF-P62942-F1")
+unmasked
+```
+
+The TM-score measures how similar each homolog is to the reference, from 0 to 1
+(identical). A residue that is far from its counterpart counts little in it, so
+the structures are superposed on what they have in common.
+
+Before calculating anything, look at the superposition. This opens an
+interactive page in the browser:
+
+```{r, eval = FALSE}
+view_superposition(unmasked, title = "FKBP")
+```
+
+```{r, echo = FALSE, fig.alt = "Screenshot of the page: the matrix of distances, the 3D superposition and a plot of two homologs"}
+knitr::include_graphics("page-lrsd.png")
+```
+
+Each row of the matrix is a homolog, and each column a residue of the reference.
+The colour is the distance between the homolog's residue and the reference's,
+from dark purple (0.25 Å or less) to yellow (4 Å or more). The 3D view and the
+plot show the homologs you choose, by clicking their rows. Point at a cell to
+see that residue in 3D.
+
+In this family, about half of the homologs are far from the reference in the last
+25 residues, and two of them in the first residues. Is this divergence? Colouring by pLDDT
+gives a hint:
+
+```{r, echo = FALSE, fig.alt = "Screenshot of the page coloured by pLDDT"}
+knitr::include_graphics("page-plddt.png")
+```
+
+In many of those homologs, the same regions are yellow or orange: AlphaFold has
+low confidence in them. Their coordinates may be far from the reference because
+the prediction is wrong, not because the protein has diverged.
+
+## 3. Mask the unreliable residues
+
+`mask_plddt()` removes the coordinates of the residues whose pLDDT is below a
+cutoff. They then count neither in the superposition nor in what follows, so the
+structures are superposed again:
+
+```{r}
+structures <- mask_plddt(structures, cutoff = 70)
+superposition <- superpose(structures, reference = "AF-P62942-F1")
+superposition
+```
+
+`view_superposition(superposition)` would show the masked residues in orange.
+
+The mask is a choice. It removes wrong coordinates, but it may also remove real
+divergence, because flexible segments often have a low pLDDT and may also
+diverge fast. At the end we compare the profiles with and without it.
+
+## 4. Calculate the contrasts
+
+A simple way of measuring divergence would be to average the distances to the
+reference. But homologs are not independent. If ten of them come from a recent
+common ancestor, they share most of their history, and the average would count
+the same change ten times. Also, a homolog that separated long ago has had more
+time to diverge.
+
+Both problems are solved by comparing the structures along the tree of the
+family. `sequence_tree()` builds it from the alignment:
+
+```{r tree, fig.height = 4}
+tree <- sequence_tree(alignment)
+
+par(mar = c(2, 0, 0, 0), xpd = TRUE)
+ape::plot.phylo(tree, cex = 0.7)
+ape::nodelabels(cex = 0.6, bg = "grey90")
+ape::add.scale.bar(x = 0, y = -0.5, cex = 0.7) # substitutions per site
+```
+
+Each numbered node separates two groups of proteins. A **contrast** compares
+the position of a residue in the two groups. If a group has several proteins,
+its position is the one estimated for their ancestor. The squared distance
+between the two positions is divided by the length of the branches that separate
+them, measured in substitutions per site. This gives the squared contrast, `sc`:
+how much the residue moved for the amount of evolution between the two sides
+(Felsenstein 1985). If changes in different branches are independent, so are the
+contrasts of different nodes: the history that proteins share is not counted more
+than once.
+
+```{r}
+contrasts <- site_contrasts(superposition, tree)
+head(contrasts[contrasts$resno == 33, ])
+```
+
+There is one row for each residue and node. The column `lrsc` is `sc` as a
+logarithm, `log(sqrt(sc))`. The letters say the operations: **l**og, **r**oot,
+**s**quared **c**ontrast. A tree made with another program can be used as well,
+read with `ape::read.tree()`; see `?site_contrasts`.
+
+`plot_contrasts()` shows them all. The dashed lines are the residues of the
+active site.
+
+```{r contrasts, fig.height = 3.6}
+active_site <- c(27, 37, 38, 57, 83, 100)
+plot_contrasts(contrasts, tree, mark = active_site)
+```
+
+Each row is a node, with the nodes of the same clade together. White cells have
+no contrast, because one of the two sides has no coordinates: the residue is
+masked or missing. A vertical band of high
+values is a residue that diverges in the whole family, such as those near residue
+33. A high value in a few rows is a change in some of the proteins only.
+
+`plot_distributions()` shows the same values in another way: how they are
+distributed at each residue.
+
+```{r distributions}
+plot_distributions(contrasts, mark = active_site)
+```
+
+## 5. Average them into the profile
+
+The profile is the mean of `lrsc` over the nodes, `mlrsc`:
+
+```{r profile}
+profile <- site_profile(contrasts)
+plot_profile(profile, mark = active_site)
+```
+
+The band is an approximate 95% interval of the mean, and the grey bars are the
+number of nodes behind each value. Where the bars are low, few proteins have
+reliable coordinates, and the value is less certain, as it is here around residue 95.
+
+```{r, include = FALSE}
+value <- setNames(profile$mlrsc, profile$resno)
+difference <- value[["33"]] - value[["26"]]
+```
+
+Since `mlrsc` is a logarithm, differences between residues are ratios. Residue 33
+is `r round(difference, 1)` above residue 26. This means that, for the same amount of sequence
+evolution, residue 33 has typically moved exp(`r round(difference, 1)`), about
+`r round(exp(difference))`, times as far as residue 26.
+
+The shape of the profile is what matters. Its level depends on the units of the
+branches of the tree, so it can only be compared between families if their trees
+were made in the same way.
+
+## What the mask changed
+
+```{r comparison, fig.height = 5.5}
+library(patchwork)
+library(ggplot2)
+
+unmasked_profile <- site_profile(site_contrasts(unmasked, tree))
+
+same_axis <- c(-2.5, 3.5)
+without_mask <- plot_profile(unmasked_profile, active_site, same_axis) +
+  ggtitle("Without the mask")
+with_mask <- plot_profile(profile, active_site, same_axis) +
+  ggtitle("With the mask at pLDDT 70")
+without_mask / with_mask
+```
+
+Without the mask, the last 20 residues seem to be the ones that diverge most. With
+it, most of that rise disappears: it came from residues with a low pLDDT. The
+peak near residue 33 is still there.
+
+## With your own family
+
+The whole calculation is:
+
+```{r, eval = FALSE}
+alignment     <- read_alignment("family.fasta")
+tree          <- sequence_tree(alignment)
+
+structures    <- read_structures(files, alignment)
+superposition <- superpose(structures, reference = "1abc_A")
+view_superposition(superposition)
+
+contrasts     <- site_contrasts(superposition, tree)
+profile       <- site_profile(contrasts)
+plot_profile(profile)
+```
+
+Some advice:
+
+- **Look at the superposition first.** A homolog with another conformation, or
+  a misaligned segment, gives high contrasts that are not divergence.
+- **The alignment matters.** It decides which residues are compared. Where it is
+  wrong, the profile is high.
+- **Use as many homologs as you can.** The uncertainty of the profile decreases
+  with the number of proteins. At least 3 are needed, but with so few the
+  profile is very uncertain.
+- **Large families** take longer. `superpose(structures, cores = 8)` uses 8
+  processors (not on Windows).
+- **Some proteins may be left out**, for example one that shares too few
+  residues with the reference. A message always says which, and why.
+
+## References
+
+Felsenstein J (1985). Phylogenies and the comparative method. *The American
+Naturalist* 125: 1-15.
+
+The structures are from the AlphaFold Protein Structure Database, under the CC BY
+4.0 licence (Jumper J et al. 2021, *Nature* 596: 583-589; Varadi M et al. 2022,
+*Nucleic Acids Research* 50: D439-D444). The homologs were selected and aligned by
+Mathilde Carpentier. The active site is from the Mechanism and Catalytic Site
+Atlas (Ribeiro AJM et al. 2018, *Nucleic Acids Research* 46: D618-D623).

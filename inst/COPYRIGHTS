@@ -1,4 +1,6 @@
-divpatterns bundles one third-party library, in inst/viewer/3Dmol-min.js:
+divpatterns bundles a third-party library, and structures from a public database.
+
+The library is in inst/viewer/3Dmol-min.js:
 
 3Dmol.js 2.4.2 (https://3dmol.org), the minified build distributed on npm
 (package 3dmol) and on cdnjs. Author: David Koes and contributors.
@@ -8,3 +10,9 @@ GLmol (MIT or LGPL3), three.js (MIT) and jQuery (MIT).
 
 The full licence text, as distributed with 3Dmol.js 2.4.2, is in
 inst/viewer/3Dmol-LICENSE.
+
+The structures, in inst/extdata/fkbp, are models from the AlphaFold Protein
+Structure Database (https://alphafold.ebi.ac.uk), copyright DeepMind
+Technologies Limited, licensed under CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/). Only their backbone atoms were
+kept. See inst/extdata/fkbp/README.md.

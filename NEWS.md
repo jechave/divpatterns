@@ -36,6 +36,8 @@ changed.
       their average: for the profile, see `plot_profile()`.
     * The buttons of the pLDDT mask are now called *Highlight pLDDT below*.
     * Pages of large families are written about 10 times faster.
+* New vignette, `vignette("divpatterns")`, which goes through the calculation with
+  a family of 21 AlphaFold models, included in the package (`extdata/fkbp`).
 * Coordinates, distances and TM-scores are named by structure: for example,
   `superposition$tm["2def_B"]`.
 
