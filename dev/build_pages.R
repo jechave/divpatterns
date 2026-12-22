@@ -25,8 +25,8 @@ build_page <- function(set, family) {
   files <- data.frame(id = ids, file = file.path(folder, paste0(ids, ".pdb")))
   properties <- NULL
   if (set != "crystals") properties <- utils::read.csv(file.path(folder, "properties.csv"), colClasses = c(insert = "character"))
-  superposition <- superpose(read_structures(files, alignment, properties))
-  view_superposition(superposition, file = file.path("dev/pages", set, paste0(family, ".html")),
+  structures <- read_structures(files, alignment, properties)
+  view_structures(structures, reference = 1, file = file.path("dev/pages", set, paste0(family, ".html")),
               title = paste0("Family ", family, ", ", set_names[[set]]), open = FALSE)
 }
 

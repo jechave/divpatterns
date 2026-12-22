@@ -16,8 +16,8 @@ folder <- file.path("dev/data/crystals", family)
 alignment <- read_alignment(file.path(folder, "alignment.fasta"))
 ids <- rownames(alignment)
 files <- data.frame(id = ids, file = file.path(folder, paste0(ids, ".pdb")))
-crystals <- superpose(read_structures(files, alignment))
-view_superposition(crystals, title = paste("Family", family, "- crystals"))
+crystals <- read_structures(files, alignment)
+view_structures(crystals, reference = 1, title = paste("Family", family, "- crystals"))
 
 ## Models of the crystals ------------------------------------------------------------------------------------
 
@@ -26,8 +26,8 @@ alignment <- read_alignment(file.path(folder, "alignment.fasta"))
 ids <- rownames(alignment)
 files <- data.frame(id = ids, file = file.path(folder, paste0(ids, ".pdb")))
 plddt <- read.csv(file.path(folder, "properties.csv"), colClasses = c(insert = "character"))
-crystal_models <- superpose(read_structures(files, alignment, plddt))
-view_superposition(crystal_models, title = paste("Family", family, "- models of the crystals"))
+crystal_models <- read_structures(files, alignment, plddt)
+view_structures(crystal_models, reference = 1, title = paste("Family", family, "- models of the crystals"))
 
 ## UniProt models --------------------------------------------------------------------------------------------
 
@@ -36,5 +36,5 @@ alignment <- read_alignment(file.path(folder, "alignment.fasta"))
 ids <- rownames(alignment)
 files <- data.frame(id = ids, file = file.path(folder, paste0(ids, ".pdb")))
 plddt <- read.csv(file.path(folder, "properties.csv"), colClasses = c(insert = "character"))
-uniprot_models <- superpose(read_structures(files, alignment, plddt))
-view_superposition(uniprot_models, title = paste("Family", family, "- UniProt models"))
+uniprot_models <- read_structures(files, alignment, plddt)
+view_structures(uniprot_models, reference = 1, title = paste("Family", family, "- UniProt models"))

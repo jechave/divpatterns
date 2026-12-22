@@ -4,13 +4,12 @@
 [![R-CMD-check](https://github.com/jechave/divpatterns/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/jechave/divpatterns/actions/workflows/R-CMD-check.yaml)
 <!-- badges: end -->
 
-divpatterns is a library of functions to calculate and analyse patterns of
-protein evolutionary divergence at the sequence, structure and motion levels,
-from homologous proteins, given their structures and a sequence alignment.
+divpatterns calculates the profile of structural divergence of a family of
+homologous proteins, residue by residue along a reference protein, from their
+structures and the alignment of their sequences. It also shows the structures,
+superposed, in the browser, to find odd ones.
 
-The package is in early development. It calculates the profile of structural
-divergence of a family, residue by residue, and shows the superposed structures
-in the browser.
+The package is in early development.
 
 ## Installation
 
@@ -47,9 +46,10 @@ files <- data.frame(
 )
 
 alignment     <- read_alignment("family.fasta")
-tree          <- sequence_tree(alignment)
+tree          <- sequence_tree(reference_columns(alignment, "1abc_A"), "1abc_A")
 
 structures    <- read_structures(files, alignment)
+view_structures(structures, "1abc_A")   # look at them first
 superposition <- superpose(structures, reference = "1abc_A")
 
 contrasts     <- site_contrasts(superposition, tree)
@@ -61,9 +61,9 @@ plot_profile(profile)
 | Object | What it is | Made from |
 |---|---|---|
 | `alignment` | the aligned sequences | the FASTA file |
-| `tree` | the tree of the sequences | the alignment, or another program |
-| `structures` | the coordinates, each residue in its alignment column | the structure files and the alignment |
-| `superposition` | the structures moved onto the reference, with their TM-scores and distances to it | the structures |
+| `tree` | the tree of the sequences | the reference's columns of the alignment, by `sequence_tree()` or another program |
+| `structures` | the coordinates, each residue in its alignment column | the structure files and the whole alignment |
+| `superposition` | the structures moved onto the reference, with their TM-scores | the structures |
 | `contrasts` | a table: one row per residue and node of the tree | the superposition and the tree |
 | `profile` | a table: one row per residue | the contrasts |
 
@@ -73,12 +73,18 @@ the tree, taking into account the length of the branches between them
 `lrsc = log(sqrt(sc))`. The profile, `mlrsc`, is the mean of `lrsc` over the
 nodes.
 
-`sequence_tree()` builds a neighbour-joining tree. A tree from another program
-can take its place: `tree <- ape::read.tree("family.nwk")`. See
-`?site_contrasts` for what it must satisfy. If the reference is not the first
-protein of the alignment, give it to `sequence_tree()` too.
+Everything is calculated at the residues of the reference: the superposition,
+the contrasts, the profile, and the tree, which is built from the columns where
+the reference has a residue (`reference_columns()`). `read_structures()` needs
+the whole alignment, to place every residue of every file.
 
-With a large family, `superpose(structures, cores = 12)` superposes 12 homologs
+`sequence_tree()` builds a neighbour-joining tree. A tree from another program
+can take its place: write `reference_columns(alignment, "1abc_A")` as a FASTA
+file (see `?reference_columns`), build the tree from it, and read it with
+`tree <- ape::read.tree("family.nwk")`. See `?site_contrasts` for what it must
+satisfy.
+
+With a large family, `superpose(structures, "1abc_A", cores = 12)` superposes 12 homologs
 at the same time (not on Windows).
 
 ## Plots
@@ -119,14 +125,15 @@ structures    <- mask_plddt(structures, cutoff = 70)
 superposition <- superpose(structures, reference = "1abc_A")
 ```
 
-## Viewing the superposition
+## Viewing the structures
 
 ``` r
-view_superposition(superposition, title = "My family")
+view_structures(structures, reference = "1abc_A", title = "My family")
 ```
 
-`view_superposition()` writes one HTML file and opens it. It is meant for
-looking at the structures and finding odd ones. The matrix of distances to the
+`view_structures()` superposes every homolog on the reference, writes one HTML
+file and opens it. It is meant for looking at the structures as read, before
+any mask, and finding odd ones. The matrix of distances to the
 reference (homologs by alignment columns) is linked to the 3D superposition, to
 the alignment of the chains shown, and to a plot with one line per homolog
 shown. Point at a cell to mark that residue in 3D; click a row to show or hide
@@ -142,12 +149,11 @@ that homolog.
 These values compare each homolog with the reference. They are not the contrasts
 of the tree, nor the profile.
 
-Residues that did not count are shown too: in orange, those masked by
-`mask_plddt()`, and in light orange, in the last rows, the homologs that
-`superpose()` left out for sharing too few residues with the reference. Point at
-them to see why. The buttons *Highlight pLDDT below* show which residues
-`mask_plddt()` would remove with another cutoff, without changing the
-superposition.
+The buttons *Highlight pLDDT below* show in orange which residues
+`mask_plddt()` would remove with that cutoff, without changing the
+superposition. A homolog that shares fewer than 4 residues with the reference
+cannot be superposed: it is in the last rows, in light orange, and drawn with its
+centre at the reference's.
 
 The file holds its data and the 3Dmol.js library, so it works offline and can
 be sent as it is. Cartoons need N, C and O atoms; chains with Calpha only are

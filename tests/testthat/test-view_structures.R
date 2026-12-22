@@ -1,8 +1,9 @@
-test_that("the page holds the structures, their distances and the row order", {
+test_that("the page holds the structures, superposed, their distances and the row order", {
   dir <- withr::local_tempdir()
   toy <- toy_family(dir)
-  x <- superpose(read_structures(toy$files, toy$alignment))
-  file <- view_superposition(x, file = file.path(dir, "page.html"), open = FALSE)
+  structures <- read_structures(toy$files, toy$alignment)
+  x <- superpose(structures, reference = "ref")
+  file <- view_structures(structures, "ref", file = file.path(dir, "page.html"), open = FALSE)
   expect_equal(file, file.path(dir, "page.html"))
   d <- read_page_data(file)
   expect_equal(d$n_columns, 32)
@@ -17,7 +18,7 @@ test_that("the page holds the structures, their distances and the row order", {
   expect_equal(num(ref$resno), x$structures$resno[1, ])
 
   h2 <- d$structures[[3]]
-  expect_equal(num(h2$distance), round(sqrt(x$d2[3, ]), 3))
+  expect_equal(num(h2$distance), round(sqrt(squared_distances(x)[3, ]), 3))
   expect_equal(num(h2$distance)[28:32], rep(4, 5), tolerance = 1e-3)
   expect_null(h2$distance[[21]])
   expect_equal(h2$tm, round(x$tm[["h2"]], 3))
@@ -38,55 +39,54 @@ test_that("the page holds the values that lrsd per substitution and nlrsd need",
   structures <- as_structures(lapply(1:4, \(k) helix(40) + rnorm(120, sd = 0.5)))
   structures$resname[2, 1:10] <- "GLY" # 30 of 40 identical
   structures$resname[3, ] <- "GLY" # none identical; structure 4 is identical
-  x <- superpose(structures)
-  s <- page_data(x)$structures
+  x <- superpose(structures, reference = 1)
+  s <- page_data(structures, 1)$structures
   expect_equal(as.numeric(s[[2]]$identity), 0.75)
   expect_equal(as.numeric(s[[2]]$substitutions), -log(0.75), tolerance = 1e-4)
   expect_true(is.na(s[[3]]$substitutions))
   expect_true(is.na(s[[4]]$substitutions))
-  expect_lt(abs(as.numeric(s[[2]]$mean_lrsd) - mean(log(sqrt(x$d2[2, ])))), 1e-4) # written with 4 decimals
+  expect_lt(abs(as.numeric(s[[2]]$mean_lrsd) - mean(log(sqrt(squared_distances(x)[2, ])))), 1e-4) # written with 4 decimals
 })
 
-test_that("masked residues and homologs left out are in the page, marked, with their coordinates", {
-  set.seed(4)
-  ref <- helix(60)
-  coords <- list(ref, ref + rnorm(180, sd = 0.5), rotation(1, 2, 3) %*% ref + 30, ref + rnorm(180, sd = 0.5))
-  plddt <- matrix(90, 4, 60)
-  plddt[2, 5:9] <- 30
-  plddt[3, 1:45] <- 30 # keeps 15 residues: left out
-  structures <- as_structures(coords)
-  structures$properties <- list(plddt = plddt)
-  x <- suppressMessages(superpose(mask_plddt(structures)))
-  d <- page_data(x)
+test_that("every homolog sharing 4 residues or more is superposed; one sharing fewer is placed at the reference's centre", {
+  ref <- cbind(helix(40), matrix(NA, 3, 10))
+  few <- rotation(0.3, 0.2, 0.1) %*% ref + 20
+  few[, 11:40] <- NA # shares 10 residues: fewer than superpose() needs by default
+  far <- cbind(matrix(NA, 3, 38), helix(12) + 100) # shares 2
+  structures <- as_structures(list(ref, ref + 1, few, far))
+  d <- page_data(structures, 1)
   s <- d$structures
+  expect_equal(d$order[3], 3) # the one not superposed is the last row
+  expect_false(s[[3]]$left_out)
+  expect_equal(as.numeric(s[[3]]$shared), 10)
+  expect_equal(num(s[[3]]$distance)[1:10], rep(0, 10), tolerance = 1e-3)
+  expect_true(s[[4]]$left_out)
+  expect_equal(as.numeric(s[[4]]$shared), 2)
+  expect_true(all(is.na(num(s[[4]]$distance))))
+  expect_null(s[[4]]$tm)
+  placed <- t(s[[4]]$ca) # one column per residue
+  expect_lt(max(abs(rowMeans(placed) - rowMeans(helix(40)))), 1e-3) # coordinates written with 3 decimals
+})
 
-  expect_equal(d$order[3], 2) # the one left out is the last row
-  expect_equal(as.numeric(d$min_shared), 22)
-  expect_equal(s[[2]]$masked, 4:8) # positions from 0
-  expect_equal(as.numeric(s[[2]]$shared), 55)
-  expect_false(anyNA(s[[2]]$ca))
-  expect_false(anyNA(s[[2]]$distance)) # the masked residues have one, although they do not count
-  expect_lt(abs(as.numeric(s[[2]]$mean_lrsd) - mean(log(sqrt(x$d2[2, -(5:9)])))), 1e-4)
-
-  expect_true(s[[3]]$left_out)
-  expect_equal(as.numeric(s[[3]]$shared), 15)
-  expect_true(all(is.na(s[[3]]$distance)))
-  expect_equal(s[[3]]$ca, unname(round(t(ref), 3)), tolerance = 1e-6) # superposed on all its residues, to be shown
+test_that("masked structures are an error: the page shows them as read", {
+  structures <- as_structures(list(helix(30), helix(30)))
+  structures$properties <- list(plddt = matrix(c(rep(50, 5), rep(90, 25)), 2, 30, byrow = TRUE))
+  expect_error(view_structures(mask_plddt(structures), 1, open = FALSE), "masked by `mask_plddt()`", fixed = TRUE)
 })
 
 test_that("the page holds the residue properties", {
   dir <- withr::local_tempdir()
   toy <- toy_family(dir)
   properties <- data.frame(id = c("ref", "h2", "h2"), resno = c(1, 1, 32), insert = NA, plddt = c(95, 30, 60), other = c(-1, 2, 5))
-  x <- superpose(read_structures(toy$files, toy$alignment, properties))
-  d <- read_page_data(view_superposition(x, file = file.path(dir, "page.html"), open = FALSE))
+  structures <- read_structures(toy$files, toy$alignment, properties)
+  d <- read_page_data(view_structures(structures, "ref", file = file.path(dir, "page.html"), open = FALSE))
   expect_equal(unlist(d$properties), c("plddt", "other"))
   expect_equal(num(d$structures[[3]]$properties$plddt)[c(1, 2, 32)], c(30, NA, 60))
   expect_equal(num(d$structures[[1]]$properties$other)[1], -1)
   expect_null(d$structures[[2]]$properties$plddt[[1]])
 
-  x <- superpose(read_structures(toy$files, toy$alignment))
-  d <- read_page_data(view_superposition(x, file = file.path(dir, "page.html"), open = FALSE))
+  structures <- read_structures(toy$files, toy$alignment)
+  d <- read_page_data(view_structures(structures, "ref", file = file.path(dir, "page.html"), open = FALSE))
   expect_length(d$properties, 0)
 })
 
@@ -120,8 +120,8 @@ test_that("the clustering is the one of the differences calculated pair by pair"
 test_that("the page needs nothing from outside", {
   dir <- withr::local_tempdir()
   toy <- toy_family(dir)
-  x <- superpose(read_structures(toy$files, toy$alignment))
-  page <- readLines(view_superposition(x, file = file.path(dir, "p.html"), title = "A <b> & c", open = FALSE), encoding = "UTF-8")
+  structures <- read_structures(toy$files, toy$alignment)
+  page <- readLines(view_structures(structures, "ref", file = file.path(dir, "p.html"), title = "A <b> & c", open = FALSE), encoding = "UTF-8")
   lib <- readLines(system.file("viewer", "3Dmol-min.js", package = "divpatterns"), encoding = "UTF-8", warn = FALSE)
   expect_equal(setdiff(lib, page), character())
   expect_equal(grep("<script src|<link", page, value = TRUE), character())
@@ -132,7 +132,8 @@ test_that("the page needs nothing from outside", {
 test_that("bad arguments are errors", {
   dir <- withr::local_tempdir()
   toy <- toy_family(dir)
-  x <- superpose(read_structures(toy$files, toy$alignment))
-  expect_snapshot(view_superposition(list(), open = FALSE), error = TRUE)
-  expect_snapshot(view_superposition(x, title = c("a", "b"), open = FALSE), error = TRUE)
+  structures <- read_structures(toy$files, toy$alignment)
+  expect_snapshot(view_structures(list(), "ref", open = FALSE), error = TRUE)
+  expect_snapshot(view_structures(structures, "ref", title = c("a", "b"), open = FALSE), error = TRUE)
+  expect_snapshot(view_structures(structures, "nobody", open = FALSE), error = TRUE)
 })

@@ -4,7 +4,7 @@
 \alias{superpose}
 \title{Superpose each homolog on a reference}
 \usage{
-superpose(structures, reference = 1, min_shared = 22, cores = 1)
+superpose(structures, reference, min_shared = 22, cores = 1)
 }
 \arguments{
 \item{structures}{Structures from \code{\link[=read_structures]{read_structures()}}, or from
@@ -27,28 +27,17 @@ A list of class \code{divpatterns_superposition}. Values given per
 structure are named by its identifier, and are \code{NA} for the reference.
 \itemize{
 \item \code{structures}: the structures, with the coordinates of each homolog moved
-onto the reference. The reference does not move.
+onto the reference, and \code{NA} for the homologs left out. The reference
+does not move.
 \item \code{reference}: the identifier of the reference.
 \item \code{tm}: for each structure, its TM-score.
-\item \code{d2}: squared distance from each structure's Calpha to the reference's,
-in square Angstrom: one row per structure, one column per alignment
-column, \code{NA} where either has no coordinates.
 \item \code{left_out}: a data frame of the homologs left out, with their
 identifier (\code{id}) and the number of residues they share with the
 reference (\code{shared}). It has no rows when none is left out.
-\item \code{min_shared}: as given.
-\item \code{all_coordinates}: for \code{\link[=view_superposition]{view_superposition()}}, the coordinates of every
-residue: those in \code{structures}, and also those of the residues masked by
-\code{\link[=mask_plddt]{mask_plddt()}} and of the homologs left out. A masked residue is moved
-with its structure. A homolog left out is superposed on the residues it
-shares with the reference, masked ones too, or, if they are fewer than
-4, only placed with its centre at the reference's.
 }
 }
 \description{
-Moves each structure onto the reference by the TM-score superposition, and
-gives the distance from each homolog's Calpha to the reference's Calpha in
-the same alignment column.
+Moves each structure onto the reference by the TM-score superposition.
 }
 \details{
 The superposition of a homolog uses the residues it shares with the
@@ -69,11 +58,9 @@ by up to 20 least-squares superpositions of the residues that lie close
 after the previous one. The result and the TM-score are those US-align
 gives, with the TM-score normalised by the number of shared residues.
 
-Distances are given at every residue both structures have.
-
 A homolog that shares fewer than \code{min_shared} residues with the reference
-is left out: its coordinates, distances and TM-score are \code{NA}, so it has no
-contrasts in \code{\link[=site_contrasts]{site_contrasts()}}. A message names the homologs left out, and
+is left out: its coordinates and TM-score are \code{NA}, so it has no contrasts in
+\code{\link[=site_contrasts]{site_contrasts()}}. A message names the homologs left out, and
 the result lists them. It is an error only when every homolog is left out.
 
 This is the slowest step for families of up to several thousand proteins:
@@ -95,5 +82,5 @@ alignments of proteins, nucleic acids, and macromolecular complexes.
 \emph{Nature Methods} 19: 1109-1115.
 }
 \seealso{
-\code{\link[=read_structures]{read_structures()}}, \code{\link[=site_contrasts]{site_contrasts()}}, \code{\link[=view_superposition]{view_superposition()}}
+\code{\link[=read_structures]{read_structures()}}, \code{\link[=mask_plddt]{mask_plddt()}}, \code{\link[=site_contrasts]{site_contrasts()}}
 }

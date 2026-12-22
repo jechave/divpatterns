@@ -21,7 +21,7 @@ insertion code in its file (\code{NA} or \code{""} for none), and then one numer
 column per property, named by the property. Each row must be a residue of
 the structures; residues without a row, and \code{NA} values, have no value.
 The rows can be in any order. \code{\link[=mask_plddt]{mask_plddt()}} needs a property named
-\code{plddt}; \code{\link[=view_superposition]{view_superposition()}} shows every property.}
+\code{plddt}; \code{\link[=view_structures]{view_structures()}} shows every property.}
 }
 \value{
 A list of class \code{divpatterns_structures}. Its matrices have one row
@@ -29,7 +29,6 @@ per structure, named by its identifier, and one column per alignment
 column:
 \itemize{
 \item \code{id}: the identifiers, in the order of the alignment.
-\item \code{file}: the structure files, in the same order.
 \item \code{resno}, \code{insert}, \code{resname}: residue number, insertion code and
 residue name, as in the files; \code{NA} at gaps, and \code{insert} is \code{NA} where
 a residue has no insertion code.
@@ -67,5 +66,5 @@ structures$ca["1abc_A", , ] # the Calpha coordinates of one structure
 }
 }
 \seealso{
-\code{\link[=read_alignment]{read_alignment()}}, \code{\link[=mask_plddt]{mask_plddt()}}, \code{\link[=superpose]{superpose()}}
+\code{\link[=read_alignment]{read_alignment()}}, \code{\link[=view_structures]{view_structures()}}, \code{\link[=mask_plddt]{mask_plddt()}}, \code{\link[=superpose]{superpose()}}
 }

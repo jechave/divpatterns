@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__TITLE__</title>
-<!-- Written by divpatterns::view_superposition(). Includes 3Dmol.js (BSD-3-Clause, University of Pittsburgh and contributors). -->
+<!-- Written by divpatterns::view_structures(). Includes 3Dmol.js (BSD-3-Clause, University of Pittsburgh and contributors). -->
 <style>
 /* Layout: a row of controls, then the matrix and the alignment (left) next to the 3D view (right); stacked on phones. */
 :root {
@@ -175,7 +175,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; font-size: 13
         <span><i style="background: var(--mark); height: 8px; width: 8px; border-radius: 50%"></i>marked column</span>
         <span id="key-noref"><i style="background: var(--noref)"></i>no reference residue</span>
         <span id="key-masked" hidden><i style="background: var(--masked)"></i><span id="key-masked-text"></span></span>
-        <span id="key-leftout" hidden><i style="background: var(--leftout)"></i>left out</span>
+        <span id="key-leftout" hidden><i style="background: var(--leftout)"></i>not superposed</span>
         <span><b class="tag">N</b><b class="tag">C</b>ends</span>
       </div>
       <div class="readout" id="readout"></div>
@@ -194,20 +194,19 @@ __3DMOL__
   "use strict";
 
   // =====================================================================================================
-  // The data, written by view_superposition().
+  // The data, written by view_structures().
   // Each structure has arrays with one entry per alignment column (columns are numbered from 0), null where
   // the structure has a gap: letter, resno, insert, resname, and distance (to the reference's Calpha in the same
   // column). The coordinates ca, n, c and o are written with one entry per residue, and placed in their columns
-  // below: [x, y, z], or null. masked has the columns whose residue was
-  // removed by mask_plddt() before the superposition. left_out says whether superpose() left the homolog out: then
-  // its coordinates are only for display, and it has no distances.
+  // below: [x, y, z], or null. left_out says whether the homolog shares too few residues with the reference to be
+  // superposed: then it is only placed with its centre at the reference's, and it has no distances.
   // =====================================================================================================
   const DATA = JSON.parse(document.getElementById("data").textContent);
   const STRUCTURES = DATA.structures;
   const REF = DATA.reference;           // position of the reference in STRUCTURES
   const N_COLUMNS = DATA.n_columns;
   const CAP = DATA.cap;                 // colours saturate at lrsd -CAP and +CAP
-  const ROWS = [REF].concat(DATA.order); // rows of the matrix: the reference, the homologs superposed (clustered order), those left out
+  const ROWS = [REF].concat(DATA.order); // rows of the matrix: the reference, the homologs superposed (clustered order), those not superposed
   const SUPERPOSED = DATA.order.filter((k) => !STRUCTURES[k].left_out);
   const LEFT_OUT = DATA.order.filter((k) => STRUCTURES[k].left_out);
   const PROPERTY_NAMES = DATA.properties; // names of the residue properties; each structure has its values by column
@@ -218,11 +217,10 @@ __3DMOL__
     return STRUCTURES[k].resno[a] !== null;
   }
 
-  // For each structure: the columns where it has a residue, those where it is masked, its coordinates by
-  // column, and whether its file had backbone atoms.
+  // For each structure: the columns where it has a residue, its coordinates by column, and whether its file had
+  // backbone atoms.
   for (const s of STRUCTURES) {
     s.columns = [];
-    s.maskedColumns = new Set(s.masked);
     for (let a = 0; a < N_COLUMNS; a++) {
       if (s.resno[a] === null) continue;
       s.columns.push(a);
@@ -234,8 +232,6 @@ __3DMOL__
     }
     s.hasBackbone = s.columns.some((a) => s.n[a] !== null);
   }
-
-  const ANY_MASKED = STRUCTURES.some((s) => s.maskedColumns.size > 0);
 
   // The two choices of matrix columns: every alignment column, or the reference sites.
   const ALL_COLUMNS = [];
@@ -295,7 +291,7 @@ __3DMOL__
   }
 
   // The colour scale: viridis, from dark purple (low) to yellow (high). SCALE holds 256 colours from -CAP to
-  // +CAP, written by view_superposition().
+  // +CAP, written by view_structures().
   const SCALE = DATA.colours;
   function scaleColour(value) {
     const t = Math.max(-1, Math.min(1, value / CAP));
@@ -316,7 +312,7 @@ __3DMOL__
   }
 
   // The value of structure k at column a for what the page is coloured by. Distances below 0.001 Angstrom count as
-  // 0.001. null where there is none: a gap, no reference residue, a homolog left out, or, for lrsd per substitution, a
+  // 0.001. null where there is none: a gap, no reference residue, a homolog not superposed, or, for lrsd per substitution, a
   // homolog without a number of substitutions.
   function valueAt(k, a) {
     if (state.colourBy === "plddt") return plddtAt(k, a);
@@ -328,14 +324,12 @@ __3DMOL__
     return s.substitutions === null ? null : lrsd - 0.5 * Math.log(s.substitutions);
   }
 
-  // Why a residue does not count, as text, or "" if it does: it was masked by mask_plddt(), or its pLDDT is below the
-  // cutoff highlighted; in a homolog, also if that happens to the reference's residue in its column. A homolog's residue
-  // where the reference has none has nothing to count for.
+  // Why a residue is highlighted, as text, or "" if it is not: its pLDDT is below the cutoff highlighted, so that
+  // mask_plddt() would remove it; in a homolog, also if the reference's residue in its column is. A homolog's residue
+  // where the reference has none has no distance to lose.
   function maskText(k, a) {
     if (!hasResidue(k, a) || !hasResidue(REF, a)) return "";
     const low = (value) => state.cutoff !== null && value !== null && value < state.cutoff;
-    if (STRUCTURES[k].maskedColumns.has(a)) return "masked";
-    if (STRUCTURES[REF].maskedColumns.has(a)) return "reference residue masked";
     if (low(plddtAt(k, a))) return "pLDDT below " + state.cutoff;
     if (low(plddtAt(REF, a))) return "reference's pLDDT below " + state.cutoff;
     return "";
@@ -352,7 +346,7 @@ __3DMOL__
     const value = valueAt(k, a);
     return value === null ? theme.noref : scaleColour(value);
   }
-  // Colour of a residue in 3D: as in the matrix, but the reference white, its masked residues apart.
+  // Colour of a residue in 3D: as in the matrix, but the reference white, its highlighted residues apart.
   function colourIn3D(k, a) {
     if (k !== REF) return cellColour(k, a);
     return state.colourBy !== "plddt" && maskText(k, a) !== "" ? theme.masked : theme.refchain;
@@ -411,7 +405,7 @@ __3DMOL__
     byId("beads").checked = state.beads;
     byId("show-reference").checked = state.shown.has(REF);
     const columns = state.columns === "alignment" ? N_COLUMNS + " alignment columns" : SITE_COLUMNS.length + " reference sites";
-    byId("summary").textContent = DATA.order.length + " homologs" + (LEFT_OUT.length > 0 ? " (" + LEFT_OUT.length + " left out of the superposition)" : "") + " · reference " + STRUCTURES[REF].id + " · " + columns;
+    byId("summary").textContent = DATA.order.length + " homologs" + (LEFT_OUT.length > 0 ? " (" + LEFT_OUT.length + " not superposed)" : "") + " · reference " + STRUCTURES[REF].id + " · " + columns;
     const orange = maskLegend();
     byId("matrix-note").textContent = MEASURES[state.colourBy];
     byId("key-masked").hidden = orange === "";
@@ -424,7 +418,7 @@ __3DMOL__
   // What orange means now, or "" if nothing is orange.
   function maskLegend() {
     if (state.colourBy === "plddt") return "";
-    return [ANY_MASKED ? "masked" : "", state.cutoff === null ? "" : "pLDDT below " + state.cutoff].filter((x) => x !== "").join(", or ");
+    return state.cutoff === null ? "" : "pLDDT below " + state.cutoff;
   }
 
   function drawLegend() {
@@ -456,7 +450,7 @@ __3DMOL__
       '<div class="ticks">' + ticks + "</div>" +
       '<div class="swatches">' + swatch("var(--noref)", "no reference residue" + (withoutN ? ", or identical sequence" : "")) + gap + swatch("var(--refrow)", "reference row") +
       (orange === "" ? "" : swatch("var(--masked)", orange)) +
-      (LEFT_OUT.length === 0 ? "" : swatch("var(--leftout)", "homolog left out of the superposition")) + "</div>";
+      (LEFT_OUT.length === 0 ? "" : swatch("var(--leftout)", "homolog not superposed")) + "</div>";
   }
 
   // =====================================================================================================
@@ -703,13 +697,13 @@ __3DMOL__
     tip.hidden = false;
     placeTip(event);
   }
-  // Text for a structure: how similar it is to the reference, and why it was left out, if it was.
+  // Text for a structure: how similar it is to the reference, and why it was not superposed, if it was not.
   function homologText(k) {
     const s = STRUCTURES[k];
     if (k === REF) return s.id + " (reference)";
     const identity = " · identity " + (s.identity === null ? "unknown" : s.identity.toFixed(2)) + " over " + s.aligned + " aligned residues";
     if (s.left_out) {
-      return s.id + identity + " · left out: shares " + s.shared + (ANY_MASKED ? " unmasked" : "") + " residues with the reference, fewer than " + DATA.min_shared;
+      return s.id + identity + " · not superposed: shares " + s.shared + " residues with the reference, fewer than 4";
     }
     return s.id + identity + " · TM-score " + s.tm.toFixed(2) + " over " + s.shared + " residues";
   }
@@ -728,7 +722,7 @@ __3DMOL__
   function distanceText(k, a) {
     if (k === REF) return "";
     if (!hasResidue(REF, a)) return "no reference residue";
-    if (STRUCTURES[k].left_out) return "homolog left out";
+    if (STRUCTURES[k].left_out) return "homolog not superposed";
     return STRUCTURES[k].distance[a].toFixed(2) + " Å";
   }
   // The value coloured, where it is not seen in the distance or in the properties.

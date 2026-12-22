@@ -1,8 +1,6 @@
 #' Superpose each homolog on a reference
 #'
-#' Moves each structure onto the reference by the TM-score superposition, and
-#' gives the distance from each homolog's Calpha to the reference's Calpha in
-#' the same alignment column.
+#' Moves each structure onto the reference by the TM-score superposition.
 #'
 #' The superposition of a homolog uses the residues it shares with the
 #' reference, those in the same alignment columns. Of the superpositions tried,
@@ -22,11 +20,9 @@
 #' after the previous one. The result and the TM-score are those US-align
 #' gives, with the TM-score normalised by the number of shared residues.
 #'
-#' Distances are given at every residue both structures have.
-#'
 #' A homolog that shares fewer than `min_shared` residues with the reference
-#' is left out: its coordinates, distances and TM-score are `NA`, so it has no
-#' contrasts in [site_contrasts()]. A message names the homologs left out, and
+#' is left out: its coordinates and TM-score are `NA`, so it has no contrasts in
+#' [site_contrasts()]. A message names the homologs left out, and
 #' the result lists them. It is an error only when every homolog is left out.
 #'
 #' This is the slowest step for families of up to several thousand proteins:
@@ -56,31 +52,22 @@
 #' @return A list of class `divpatterns_superposition`. Values given per
 #'   structure are named by its identifier, and are `NA` for the reference.
 #'   - `structures`: the structures, with the coordinates of each homolog moved
-#'     onto the reference. The reference does not move.
+#'     onto the reference, and `NA` for the homologs left out. The reference
+#'     does not move.
 #'   - `reference`: the identifier of the reference.
 #'   - `tm`: for each structure, its TM-score.
-#'   - `d2`: squared distance from each structure's Calpha to the reference's,
-#'     in square Angstrom: one row per structure, one column per alignment
-#'     column, `NA` where either has no coordinates.
 #'   - `left_out`: a data frame of the homologs left out, with their
 #'     identifier (`id`) and the number of residues they share with the
 #'     reference (`shared`). It has no rows when none is left out.
-#'   - `min_shared`: as given.
-#'   - `all_coordinates`: for [view_superposition()], the coordinates of every
-#'     residue: those in `structures`, and also those of the residues masked by
-#'     [mask_plddt()] and of the homologs left out. A masked residue is moved
-#'     with its structure. A homolog left out is superposed on the residues it
-#'     shares with the reference, masked ones too, or, if they are fewer than
-#'     4, only placed with its centre at the reference's.
 #'
-#' @seealso [read_structures()], [site_contrasts()], [view_superposition()]
+#' @seealso [read_structures()], [mask_plddt()], [site_contrasts()]
 #' @export
 #' @examples
 #' \dontrun{
 #' superposition <- superpose(structures, reference = "1abc_A")
 #' superposition$tm["2def_B"]
 #' }
-superpose <- function(structures, reference = 1, min_shared = 22, cores = 1) {
+superpose <- function(structures, reference, min_shared = 22, cores = 1) {
   if (!inherits(structures, "divpatterns_structures")) {
     stop("`structures` must come from `read_structures()`.", call. = FALSE)
   }
@@ -96,18 +83,14 @@ superpose <- function(structures, reference = 1, min_shared = 22, cores = 1) {
     stop("`cores` must be a whole number, at least 1.", call. = FALSE)
   }
 
-  # the coordinates of every residue: with a mask, those before it
-  atoms <- c("ca", "n", "c", "o")
-  all_coordinates <- if (is.null(structures$before_mask)) structures[atoms] else structures$before_mask
-
   homologs <- setdiff(ids, reference)
   if (cores > 1) {
-    moved <- parallel::mclapply(homologs, superpose_one, structures, all_coordinates, reference, min_shared, mc.cores = cores)
+    moved <- parallel::mclapply(homologs, superpose_one, structures, reference, min_shared, mc.cores = cores)
     failed <- vapply(moved, inherits, TRUE, what = "try-error")
     if (any(failed)) stop(attr(moved[failed][[1]], "condition"))
     if (any(lengths(moved) == 0)) stop("A process ended without a result; it may have run out of memory.", call. = FALSE)
   } else {
-    moved <- lapply(homologs, superpose_one, structures, all_coordinates, reference, min_shared)
+    moved <- lapply(homologs, superpose_one, structures, reference, min_shared)
   }
   names(moved) <- homologs
 
@@ -125,68 +108,41 @@ superpose <- function(structures, reference = 1, min_shared = 22, cores = 1) {
   }
 
   tm <- stats::setNames(rep(NA_real_, length(ids)), ids)
-  d2 <- matrix(NA_real_, length(ids), ncol(structures$resno), dimnames = list(ids, NULL))
   for (id in homologs) {
     tm[id] <- moved[[id]]$tm
-    d2[id, ] <- moved[[id]]$d2
-    unused <- is.na(structures$ca[id, "x", ]) | id %in% too_few
-    for (atom in atoms) {
-      all_coordinates[[atom]][id, , ] <- moved[[id]][[atom]]
-      structures[[atom]][id, , ] <- moved[[id]][[atom]]
-      structures[[atom]][id, , unused] <- NA
+    for (atom in c("ca", "n", "c", "o")) {
+      structures[[atom]][id, , ] <- if (id %in% too_few) NA else moved[[id]][[atom]]
     }
   }
-  structures$before_mask <- NULL # not moved; all_coordinates has them moved
 
   structure(
     list(
-      structures = structures, reference = reference, tm = tm, d2 = d2,
-      left_out = data.frame(id = too_few, shared = unname(n_shared[too_few])),
-      min_shared = min_shared, all_coordinates = all_coordinates
+      structures = structures, reference = reference, tm = tm,
+      left_out = data.frame(id = too_few, shared = unname(n_shared[too_few]))
     ),
     class = "divpatterns_superposition"
   )
 }
 
-# One homolog: the number of residues it shares with the reference, its TM-score, its squared distances to the reference
-# and the coordinates of all its residues, moved onto the reference. The superposition uses the residues with coordinates in
-# `structures`. If they are fewer than `min_shared`, there is no TM-score and no distance, and the coordinates are those
-# of fit_to_show().
-superpose_one <- function(id, structures, all_coordinates, reference, min_shared) {
+# One homolog: the number of residues it shares with the reference, its TM-score, and the coordinates of its residues
+# moved onto the reference. If it shares fewer than `min_shared` residues, there is only the number.
+superpose_one <- function(id, structures, reference, min_shared) {
   fixed <- structures$ca[reference, , ] # 3 x columns
   mobile <- structures$ca[id, , ]
   shared <- which(!is.na(fixed["x", ]) & !is.na(mobile["x", ]))
-  result <- list(n_shared = length(shared), tm = NA_real_, d2 = rep(NA_real_, ncol(fixed)))
-  if (length(shared) >= min_shared) {
-    best <- tm_superpose(fixed[, shared], mobile[, shared])
-    fit <- best$fit
-    result$tm <- best$tm
-    result$d2[shared] <- colSums((fixed[, shared] - apply_fit(fit, mobile[, shared]))^2)
-  } else {
-    fit <- fit_to_show(all_coordinates$ca[reference, , ], all_coordinates$ca[id, , ])
+  result <- list(n_shared = length(shared), tm = NA_real_)
+  if (length(shared) < min_shared) {
+    return(result)
   }
+  best <- tm_superpose(fixed[, shared], mobile[, shared])
+  result$tm <- best$tm
   for (atom in c("ca", "n", "c", "o")) {
-    xyz <- all_coordinates[[atom]][id, , ]
+    xyz <- structures[[atom]][id, , ]
     present <- which(!is.na(xyz["x", ]))
-    xyz[, present] <- apply_fit(fit, xyz[, present, drop = FALSE])
+    xyz[, present] <- apply_fit(best$fit, xyz[, present, drop = FALSE])
     result[[atom]] <- xyz
   }
   result
-}
-
-# Where to draw a homolog left out: superposed on the residues it shares with the reference, or, if they are fewer than 4,
-# with its centre at the reference's. `fixed` and `mobile` are 3 x columns.
-fit_to_show <- function(fixed, mobile) {
-  in_fixed <- !is.na(fixed["x", ])
-  in_mobile <- !is.na(mobile["x", ])
-  shared <- which(in_fixed & in_mobile)
-  if (length(shared) >= 4) {
-    return(tm_superpose(fixed[, shared], mobile[, shared])$fit)
-  }
-  list(
-    rotation = diag(3), fixed_centre = rowMeans(fixed[, in_fixed, drop = FALSE]),
-    mobile_centre = rowMeans(mobile[, in_mobile, drop = FALSE])
-  )
 }
 
 #' @export

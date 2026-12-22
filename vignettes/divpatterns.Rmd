@@ -23,8 +23,9 @@ where the structures have diverged much and low where they have not.
 The calculation has five steps:
 
 1. **Read** the alignment and the structures.
-2. **Superpose** every structure on a reference, and look at the result.
-3. **Mask** the residues whose coordinates are not reliable, if any.
+2. **Look** at the structures, superposed on the reference.
+3. **Mask** the residues whose coordinates are not reliable, if any, and
+   **superpose** the structures.
 4. Calculate the **contrasts**: compare the structures along the tree of the
    family.
 5. Average the contrasts of each residue into the **profile**.
@@ -89,25 +90,15 @@ structures
 `read_structures()` places each residue in its column of the alignment. From
 here on, two residues correspond to each other if they are in the same column.
 
-## 2. Superpose the structures
+## 2. Look at the structures
 
-The files place each protein anywhere in space. To compare them, `superpose()`
-moves every homolog onto the reference:
-
-```{r}
-unmasked <- superpose(structures, reference = "AF-P62942-F1")
-unmasked
-```
-
-The TM-score measures how similar each homolog is to the reference, from 0 to 1
-(identical). A residue that is far from its counterpart counts little in it, so
-the structures are superposed on what they have in common.
-
-Before calculating anything, look at the superposition. This opens an
+Before calculating anything, look at the structures, to find odd ones: a
+homolog in another conformation, a segment poorly modelled or poorly aligned.
+`view_structures()` superposes every homolog on the reference and opens an
 interactive page in the browser:
 
 ```{r, eval = FALSE}
-view_superposition(unmasked, title = "FKBP")
+view_structures(structures, reference = "AF-P62942-F1", title = "FKBP")
 ```
 
 ```{r, echo = FALSE, fig.alt = "Screenshot of the page: the matrix of distances, the 3D superposition and a plot of two homologs"}
@@ -132,19 +123,25 @@ In many of those homologs, the same regions are yellow or orange: AlphaFold has
 low confidence in them. Their coordinates may be far from the reference because
 the prediction is wrong, not because the protein has diverged.
 
-## 3. Mask the unreliable residues
+The buttons *Highlight pLDDT below* of the page show in orange the residues
+below a cutoff.
+
+## 3. Mask the unreliable residues, and superpose
 
 `mask_plddt()` removes the coordinates of the residues whose pLDDT is below a
-cutoff. They then count neither in the superposition nor in what follows, so the
-structures are superposed again:
+cutoff. They then count neither in the superposition nor in what follows. The
+files place each protein anywhere in space, and `superpose()` moves every
+homolog onto the reference:
 
 ```{r}
-structures <- mask_plddt(structures, cutoff = 70)
-superposition <- superpose(structures, reference = "AF-P62942-F1")
+masked <- mask_plddt(structures, cutoff = 70)
+superposition <- superpose(masked, reference = "AF-P62942-F1")
 superposition
 ```
 
-`view_superposition(superposition)` would show the masked residues in orange.
+The TM-score measures how similar each homolog is to the reference, from 0 to 1
+(identical). A residue that is far from its counterpart counts little in it, so
+the structures are superposed on what they have in common.
 
 The mask is a choice. It removes wrong coordinates, but it may also remove real
 divergence, because flexible segments often have a low pLDDT and may also
@@ -159,10 +156,22 @@ the same change ten times. Also, a homolog that separated long ago has had more
 time to diverge.
 
 Both problems are solved by comparing the structures along the tree of the
-family. `sequence_tree()` builds it from the alignment:
+family, built from the alignment. The contrasts and the profile are calculated
+at the residues of the reference, and the tree must describe the same sites. So
+it is built only from the columns where the reference has a residue, and not
+from the insertions of some homologs. `reference_columns()` keeps those columns:
+
+```{r}
+reference_alignment <- reference_columns(alignment, reference = "AF-P62942-F1")
+dim(reference_alignment)
+```
+
+`read_structures()` needs the whole alignment, with every residue of every file
+in its column; this is why the columns are dropped here, and not before.
+`sequence_tree()` builds the tree:
 
 ```{r tree, fig.height = 4}
-tree <- sequence_tree(alignment)
+tree <- sequence_tree(reference_alignment, reference = "AF-P62942-F1")
 
 par(mar = c(2, 0, 0, 0), xpd = TRUE)
 ape::plot.phylo(tree, cex = 0.7)
@@ -187,8 +196,9 @@ head(contrasts[contrasts$resno == 33, ])
 
 There is one row for each residue and node. The column `lrsc` is `sc` as a
 logarithm, `log(sqrt(sc))`. The letters say the operations: **l**og, **r**oot,
-**s**quared **c**ontrast. A tree made with another program can be used as well,
-read with `ape::read.tree()`; see `?site_contrasts`.
+**s**quared **c**ontrast. A tree made with another program can be used as well:
+write `reference_alignment` as a FASTA file (see `?reference_columns`), build the
+tree from it, and read it with `ape::read.tree()`; see `?site_contrasts`.
 
 `plot_contrasts()` shows them all. The dashed lines are the residues of the
 active site.
@@ -244,6 +254,7 @@ were made in the same way.
 library(patchwork)
 library(ggplot2)
 
+unmasked <- superpose(structures, reference = "AF-P62942-F1")
 unmasked_profile <- site_profile(site_contrasts(unmasked, tree))
 
 same_axis <- c(-2.5, 3.5)
@@ -264,11 +275,11 @@ The whole calculation is:
 
 ```{r, eval = FALSE}
 alignment     <- read_alignment("family.fasta")
-tree          <- sequence_tree(alignment)
+tree          <- sequence_tree(reference_columns(alignment, "1abc_A"), "1abc_A")
 
 structures    <- read_structures(files, alignment)
+view_structures(structures, "1abc_A")
 superposition <- superpose(structures, reference = "1abc_A")
-view_superposition(superposition)
 
 contrasts     <- site_contrasts(superposition, tree)
 profile       <- site_profile(contrasts)
@@ -277,14 +288,14 @@ plot_profile(profile)
 
 Some advice:
 
-- **Look at the superposition first.** A homolog with another conformation, or
+- **Look at the structures first.** A homolog with another conformation, or
   a misaligned segment, gives high contrasts that are not divergence.
 - **The alignment matters.** It decides which residues are compared. Where it is
   wrong, the profile is high.
 - **Use as many homologs as you can.** The uncertainty of the profile decreases
   with the number of proteins. At least 3 are needed, but with so few the
   profile is very uncertain.
-- **Large families** take longer. `superpose(structures, cores = 8)` uses 8
+- **Large families** take longer. `superpose(structures, reference, cores = 8)` uses 8
   processors (not on Windows).
 - **Some proteins may be left out**, for example one that shares too few
   residues with the reference. A message always says which, and why.

@@ -4,6 +4,10 @@
 #' tree that [site_contrasts()] needs. A tree made by another program can be
 #' used instead (see [site_contrasts()]).
 #'
+#' The alignment must have only the reference's columns, from
+#' [reference_columns()], so that the tree describes the same sites as the
+#' contrasts and the profile. It is an error if the reference has a gap in it.
+#'
 #' The distance between two sequences is `-log(identity)`, where `identity` is
 #' the share of identical residues among the columns where both have one. The
 #' tree is built by neighbour joining ([ape::nj()]). Some sequences cannot be
@@ -12,10 +16,13 @@
 #' 1. **No identical residue.** Two sequences without any identical residue in
 #'    the columns they share, or that share no column, have no finite distance.
 #'    The sequence with most such pairs is left out (among equals, the one with
-#'    the fewest residues), until none is left.
+#'    the fewest residues), until none is left. A sequence with no residue in
+#'    the reference's columns shares no column with any other.
 #' 2. **Identical sequences.** Of each set of sequences identical over the
 #'    columns they share, only one is kept: the reference if it is in the set,
-#'    otherwise the one with the most residues. Their distance is 0, and a
+#'    otherwise the one with the most residues. Two homologs that differ only
+#'    in their insertions are identical here, since the insertions are not in
+#'    the reference's columns. Their distance is 0, and a
 #'    contrast between them would divide by 0. Only the sequences count here:
 #'    a structure whose coordinates are missing or masked is not told apart.
 #' 3. **Negative branches.** Neighbour joining can give a branch a negative
@@ -39,14 +46,17 @@
 #' algorithms under equal and unequal evolutionary rates. *Molecular Biology
 #' and Evolution* 11: 459-468.
 #'
-#' @param alignment An alignment from [read_alignment()].
-#' @param reference The protein that must stay in the tree, by its position in
-#'   the alignment or by its identifier: the reference of [superpose()].
+#' @param alignment An alignment from [reference_columns()].
+#' @param reference The reference, by its position in the alignment or by its
+#'   identifier: the one given to [reference_columns()] and [superpose()]. It is
+#'   never left out of the tree.
 #'
 #' @return A rooted, binary tree of class `phylo` (see [ape::read.tree()]),
-#'   with the identifiers of the sequences as tip labels.
+#'   with the identifiers of the sequences as tip labels. Its attribute
+#'   `reference` is the identifier of the reference, which [site_contrasts()]
+#'   checks.
 #'
-#' @seealso [read_alignment()], [site_contrasts()]
+#' @seealso [reference_columns()], [site_contrasts()]
 #' @export
 #' @examples
 #' file <- tempfile(fileext = ".fasta")
@@ -57,12 +67,18 @@
 #'   ">4jkl_A", "MRSAFLAKNRQITFVRSHYSKQLEDRVGMI"
 #' ), file)
 #' alignment <- read_alignment(file)
-#' tree <- sequence_tree(alignment)
+#' tree <- sequence_tree(reference_columns(alignment, "1abc_A"), "1abc_A")
 #' plot(tree)
-sequence_tree <- function(alignment, reference = 1) {
+sequence_tree <- function(alignment, reference) {
   check_alignment(alignment)
   ids <- rownames(alignment)
   reference <- reference_id(reference, ids)
+  if (any(alignment[reference, ] == "-")) {
+    stop(sprintf(
+      "The reference, %s, has gaps in `alignment`: give the alignment of its columns, `reference_columns(alignment, \"%s\")`.",
+      reference, reference
+    ), call. = FALSE)
+  }
 
   distance <- sequence_distances(alignment)
   n_residues <- rowSums(alignment != "-")
@@ -78,7 +94,9 @@ sequence_tree <- function(alignment, reference = 1) {
   report_left_out(unrelated, "no identical residue with another sequence")
   report_left_out(identical, "identical to another sequence")
   report_left_out(built$left_out, "a negative branch longer than its sister")
-  ape::multi2di(built$tree, random = FALSE)
+  tree <- ape::multi2di(built$tree, random = FALSE)
+  attr(tree, "reference") <- reference
+  tree
 }
 
 report_left_out <- function(ids, reason) {
@@ -87,17 +105,20 @@ report_left_out <- function(ids, reason) {
   }
 }
 
-# -log(identity) of every pair of sequences: a matrix named by their identifiers. It is not finite for a pair without
-# identical residues.
-sequence_distances <- function(alignment) {
-  n_shared <- tcrossprod((alignment != "-") * 1)
+# -log(identity) from each sequence in `from` to every sequence: a matrix with one row per sequence in `from` and one
+# column per sequence, named by their identifiers. Identity is over the columns both have. It is Inf for a pair without
+# identical residues, and NaN for a pair that shares no column. view_structures() uses it with `from` the reference.
+sequence_distances <- function(alignment, from = rownames(alignment)) {
+  present <- (alignment != "-") * 1
+  n_shared <- tcrossprod(present[from, , drop = FALSE], present)
   n_identical <- 0
   for (letter in setdiff(unique(as.vector(alignment)), "-")) {
-    n_identical <- n_identical + tcrossprod((alignment == letter) * 1)
+    same <- (alignment == letter) * 1
+    n_identical <- n_identical + tcrossprod(same[from, , drop = FALSE], same)
   }
   distance <- -log(n_identical / n_shared)
   # a sequence's distance to itself is 0 (-log(1) is -0)
-  diag(distance) <- 0
+  distance[cbind(seq_along(from), match(from, colnames(distance)))] <- 0
   distance
 }
 

@@ -1,33 +1,40 @@
 # divpatterns 0.3.0
 
 The calculation goes now from the files to the profile in separate steps, and
-the functions are named after what they give. Code written for 0.2.0 must be
-changed.
+the functions are named after what they give. Everything is calculated at the
+residues of a reference protein, which must be given. Code written for 0.2.0
+must be changed.
 
 * `read_family()` is now two functions: `read_alignment()` reads the aligned
   sequences, and `read_structures()` the structures.
 * `superpose()` replaces `fit_to_reference()`. The superposition is the same.
-  Its result has the moved structures in `structures` (it was `family`), and
-  the `reference` is given by its identifier.
+  Its result has the moved structures in `structures` (it was `family`), the
+  `reference` by its identifier, the TM-scores and the homologs left out; the
+  distances to the reference are no longer in it. `reference` must be given.
 * A homolog that shares fewer than `min_shared` residues with the reference is
   left out, with a message, and the others are superposed. It was an error.
 * `superpose()` has an argument `cores`, to superpose several homologs at the
   same time.
 * New `mask_plddt()` removes the coordinates of residues of low pLDDT before
   the superposition.
-* New `sequence_tree()` builds the neighbour-joining tree of the aligned
-  sequences.
-* New `site_contrasts()` gives Felsenstein's contrasts of the superposed
-  structures at each residue and node of a tree, from `sequence_tree()` or from
+* New `reference_columns()` keeps the columns of the alignment where the
+  reference has a residue, to build the tree from, with `sequence_tree()` or
   another program.
+* New `sequence_tree()` builds the neighbour-joining tree of the aligned
+  sequences, from the reference's columns. The tree records its reference.
+* New `site_contrasts()` gives Felsenstein's contrasts of the superposed
+  structures at each residue of the reference and node of a rooted, binary
+  tree, from `sequence_tree()` or from another program. Where the reference's
+  residue was masked, the other structures give the contrasts.
 * New `site_profile()` averages them into the profile of structural divergence.
 * New `plot_contrasts()`, `plot_distributions()` and `plot_profile()` draw the
   contrasts of every node at every residue, their distribution at every
   residue, and the profile. They return `ggplot2` plots.
-* `view_superposition()` replaces `view_family()`. Its page is to look at the
-  superposition and find odd structures:
-    * The residues masked by `mask_plddt()` and the homologs left out by
-      `superpose()` are shown, marked, with the reason.
+* `view_structures(structures, reference)` replaces `view_family()`. Its page
+  is to look at the structures as read, before any mask, and find odd ones. It
+  superposes them itself, and is not a step of the calculation:
+    * Every homolog that shares 4 residues or more with the reference is
+      superposed; the others are marked and placed at the reference's centre.
     * It can also be coloured by `lrsd` per substitution, which takes into
       account how much each sequence has diverged, and by pLDDT.
     * The distance of one homolog is called `lrsd`, and `nlrsd` (they were
@@ -38,8 +45,9 @@ changed.
     * Pages of large families are written about 10 times faster.
 * New vignette, `vignette("divpatterns")`, which goes through the calculation with
   a family of 21 AlphaFold models, included in the package (`extdata/fkbp`).
-* Coordinates, distances and TM-scores are named by structure: for example,
+* Coordinates and TM-scores are named by structure: for example,
   `superposition$tm["2def_B"]`.
+* The structures no longer keep the names of their files.
 
 # divpatterns 0.2.0
 

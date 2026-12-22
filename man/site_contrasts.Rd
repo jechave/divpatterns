@@ -9,8 +9,9 @@ site_contrasts(superposition, tree)
 \arguments{
 \item{superposition}{A superposition from \code{\link[=superpose]{superpose()}}.}
 
-\item{tree}{A tree of class \code{phylo}, from \code{\link[=sequence_tree]{sequence_tree()}} or from another
-program. Its branch lengths must be finite and not negative.}
+\item{tree}{A rooted, binary tree of class \code{phylo}, from \code{\link[=sequence_tree]{sequence_tree()}}
+or from another program. Its branch lengths must be finite and not
+negative.}
 }
 \value{
 A data frame with one row per residue of the reference and node of
@@ -19,14 +20,13 @@ the tree:
 \item \code{column}: the alignment column.
 \item \code{resno}, \code{insert}: the reference's residue number and insertion code.
 \item \code{node}: the number of the node in \code{tree}, as \code{\link[ape:nodelabels]{ape::nodelabels()}} shows
-it (in the binary tree, if \code{tree} was not binary).
+it.
 \item \code{sc}: the squared contrast.
 \item \code{lrsc}: \code{log(sqrt(sc))}.
 }
 
-A residue has no contrasts if the reference has no coordinates there (it
-was removed by \code{\link[=mask_plddt]{mask_plddt()}}) or if fewer than 3 structures have them. It
-has a single row, with \code{NA} in \code{node}, \code{sc} and \code{lrsc}.
+A residue has no contrasts if fewer than 3 structures have coordinates
+there. It has a single row, with \code{NA} in \code{node}, \code{sc} and \code{lrsc}.
 }
 \description{
 At each residue of the reference, compares the positions of the superposed
@@ -36,9 +36,11 @@ the profile of structural divergence.
 }
 \section{Method}{
 
-At each residue of the reference that has coordinates:
+At each residue of the reference:
 \enumerate{
-\item The tree is pruned to the structures that have coordinates there.
+\item The tree is pruned to the structures that have coordinates there. The
+reference counts as any other structure: where its residue was masked by
+\code{\link[=mask_plddt]{mask_plddt()}}, the others give the contrasts.
 \item At each node of the pruned tree, \code{dr2} is the squared distance between
 the positions on its two sides. The position of a side is that of its
 structure or, if it has several, the one estimated for their ancestor.
@@ -68,12 +70,19 @@ The names of the quantities spell the operations, one letter each: \code{l} log,
 of \code{lrsc}.
 }
 
-\section{Trees from other programs}{
+\section{The tree}{
 
-Any tree can be used, for example one written by IQ-TREE or FastTree and
-read with \code{\link[ape:read.tree]{ape::read.tree()}}. Its tip labels must be identifiers of the
-structures, the reference among them. Structures that are not in the tree
-have no contrasts, so a subtree gives the contrasts of a clade.
+The tree must be built from the reference's columns of the alignment, from
+\code{\link[=reference_columns]{reference_columns()}}, so that it describes the same sites as the contrasts.
+A tree from \code{\link[=sequence_tree]{sequence_tree()}} records its reference, and it is an error if it
+is not the superposition's.
+
+A tree from another program can be used, for example one written by IQ-TREE
+or FastTree from the alignment of \code{\link[=reference_columns]{reference_columns()}}, and read with
+\code{\link[ape:read.tree]{ape::read.tree()}}. Nothing can check which columns it was built from. Its
+tip labels must be identifiers of the structures, the reference among them.
+Structures that are not in the tree have no contrasts, so a subtree gives the
+contrasts of a clade.
 \itemize{
 \item \strong{Units.} \code{sc} is in square Angstrom per unit of branch length. If all
 branch lengths are multiplied by the same factor, \code{lrsc} changes by the
@@ -84,9 +93,12 @@ structures. Programs may give almost no length to the branches between
 identical sequences (IQ-TREE, 0.000001). It is an error if \code{v} is below
 0.00001 at any node; the message names two proteins to choose from. For
 comparison, one substitution in 1,000 residues is 0.001.
-\item \strong{Root.} Contrasts need a root, and \code{lrsc} depends a little on where it is.
-A tree with more than two branches at the root, or at any node, is made
-binary with branches of length 0 (\code{\link[ape:multi2di]{ape::multi2di()}}, \code{random = FALSE}).
+\item \strong{Root.} Contrasts need a rooted, binary tree, and \code{lrsc} depends a little
+on where the root is. Trees from other programs are often unrooted, with
+three branches at the base: it is an error.
+\code{ape::multi2di(tree, random = FALSE)} makes such a tree rooted and binary,
+with branches of length 0. The node numbers of the contrasts are those of
+the tree given, so it can be drawn with \code{\link[ape:nodelabels]{ape::nodelabels()}}.
 }
 }
 
@@ -104,6 +116,6 @@ Felsenstein J (1985). Phylogenies and the comparative method. \emph{The American
 Naturalist} 125: 1-15.
 }
 \seealso{
-\code{\link[=superpose]{superpose()}}, \code{\link[=sequence_tree]{sequence_tree()}}, \code{\link[=site_profile]{site_profile()}},
+\code{\link[=superpose]{superpose()}}, \code{\link[=reference_columns]{reference_columns()}}, \code{\link[=sequence_tree]{sequence_tree()}}, \code{\link[=site_profile]{site_profile()}},
 \code{\link[=plot_contrasts]{plot_contrasts()}}, \code{\link[=plot_distributions]{plot_distributions()}}
 }

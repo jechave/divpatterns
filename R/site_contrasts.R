@@ -6,9 +6,11 @@
 #' the profile of structural divergence.
 #'
 #' @section Method:
-#' At each residue of the reference that has coordinates:
+#' At each residue of the reference:
 #'
-#' 1. The tree is pruned to the structures that have coordinates there.
+#' 1. The tree is pruned to the structures that have coordinates there. The
+#'    reference counts as any other structure: where its residue was masked by
+#'    [mask_plddt()], the others give the contrasts.
 #' 2. At each node of the pruned tree, `dr2` is the squared distance between
 #'    the positions on its two sides. The position of a side is that of its
 #'    structure or, if it has several, the one estimated for their ancestor.
@@ -34,11 +36,18 @@
 #' `log(sqrt(sc))`, and `mlrsc`, the profile of [site_profile()], is the mean
 #' of `lrsc`.
 #'
-#' @section Trees from other programs:
-#' Any tree can be used, for example one written by IQ-TREE or FastTree and
-#' read with [ape::read.tree()]. Its tip labels must be identifiers of the
-#' structures, the reference among them. Structures that are not in the tree
-#' have no contrasts, so a subtree gives the contrasts of a clade.
+#' @section The tree:
+#' The tree must be built from the reference's columns of the alignment, from
+#' [reference_columns()], so that it describes the same sites as the contrasts.
+#' A tree from [sequence_tree()] records its reference, and it is an error if it
+#' is not the superposition's.
+#'
+#' A tree from another program can be used, for example one written by IQ-TREE
+#' or FastTree from the alignment of [reference_columns()], and read with
+#' [ape::read.tree()]. Nothing can check which columns it was built from. Its
+#' tip labels must be identifiers of the structures, the reference among them.
+#' Structures that are not in the tree have no contrasts, so a subtree gives the
+#' contrasts of a clade.
 #'
 #' - **Units.** `sc` is in square Angstrom per unit of branch length. If all
 #'   branch lengths are multiplied by the same factor, `lrsc` changes by the
@@ -49,32 +58,35 @@
 #'   identical sequences (IQ-TREE, 0.000001). It is an error if `v` is below
 #'   0.00001 at any node; the message names two proteins to choose from. For
 #'   comparison, one substitution in 1,000 residues is 0.001.
-#' - **Root.** Contrasts need a root, and `lrsc` depends a little on where it is.
-#'   A tree with more than two branches at the root, or at any node, is made
-#'   binary with branches of length 0 ([ape::multi2di()], `random = FALSE`).
+#' - **Root.** Contrasts need a rooted, binary tree, and `lrsc` depends a little
+#'   on where the root is. Trees from other programs are often unrooted, with
+#'   three branches at the base: it is an error.
+#'   `ape::multi2di(tree, random = FALSE)` makes such a tree rooted and binary,
+#'   with branches of length 0. The node numbers of the contrasts are those of
+#'   the tree given, so it can be drawn with [ape::nodelabels()].
 #'
 #' @references
 #' Felsenstein J (1985). Phylogenies and the comparative method. *The American
 #' Naturalist* 125: 1-15.
 #'
 #' @param superposition A superposition from [superpose()].
-#' @param tree A tree of class `phylo`, from [sequence_tree()] or from another
-#'   program. Its branch lengths must be finite and not negative.
+#' @param tree A rooted, binary tree of class `phylo`, from [sequence_tree()]
+#'   or from another program. Its branch lengths must be finite and not
+#'   negative.
 #'
 #' @return A data frame with one row per residue of the reference and node of
 #'   the tree:
 #'   - `column`: the alignment column.
 #'   - `resno`, `insert`: the reference's residue number and insertion code.
 #'   - `node`: the number of the node in `tree`, as [ape::nodelabels()] shows
-#'     it (in the binary tree, if `tree` was not binary).
+#'     it.
 #'   - `sc`: the squared contrast.
 #'   - `lrsc`: `log(sqrt(sc))`.
 #'
-#'   A residue has no contrasts if the reference has no coordinates there (it
-#'   was removed by [mask_plddt()]) or if fewer than 3 structures have them. It
-#'   has a single row, with `NA` in `node`, `sc` and `lrsc`.
+#'   A residue has no contrasts if fewer than 3 structures have coordinates
+#'   there. It has a single row, with `NA` in `node`, `sc` and `lrsc`.
 #'
-#' @seealso [superpose()], [sequence_tree()], [site_profile()],
+#' @seealso [superpose()], [reference_columns()], [sequence_tree()], [site_profile()],
 #'   [plot_contrasts()], [plot_distributions()]
 #' @export
 #' @examples
@@ -92,7 +104,6 @@ site_contrasts <- function(superposition, tree) {
   structures <- superposition$structures
   reference <- superposition$reference
   check_tree(tree, structures$id, reference)
-  tree <- ape::multi2di(tree, random = FALSE)
   check_short_branches(tree)
 
   not_in_tree <- setdiff(structures$id, tree$tip.label)
@@ -108,7 +119,7 @@ site_contrasts <- function(superposition, tree) {
 
   columns <- which(!is.na(structures$resno[reference, ]))
   residues <- lapply(columns, function(column) {
-    contrasts <- residue_contrasts(structures$ca[tree$tip.label, , column], tree, reference)
+    contrasts <- residue_contrasts(structures$ca[tree$tip.label, , column], tree)
     if (any(!is.finite(contrasts$sc) & !is.na(contrasts$node)) || any(contrasts$sc <= 0, na.rm = TRUE)) {
       stop(sprintf("At alignment column %d, a contrast is 0 or not finite (two structures at the same place?).", column), call. = FALSE)
     }
@@ -125,11 +136,11 @@ site_contrasts <- function(superposition, tree) {
 }
 
 # One residue: `xyz` holds the Calpha of every structure in the tree (structures x 3, named by structure, NA where a
-# structure has no coordinates). Returns the nodes and their squared contrasts, or one row of NA if the reference or all but
-# two structures have no coordinates.
-residue_contrasts <- function(xyz, tree, reference) {
+# structure has no coordinates). Returns the nodes and their squared contrasts, or one row of NA if fewer than 3
+# structures have coordinates.
+residue_contrasts <- function(xyz, tree) {
   present <- rownames(xyz)[!is.na(xyz[, "x"])]
-  if (!(reference %in% present) || length(present) < 3) {
+  if (length(present) < 3) {
     return(data.frame(node = NA_integer_, sc = NA_real_))
   }
   pruned <- ape::keep.tip(tree, present)
@@ -138,11 +149,18 @@ residue_contrasts <- function(xyz, tree, reference) {
   data.frame(node = as.integer(pruned$node.label), sc = unname(sc))
 }
 
-# A tree for site_contrasts(): class phylo, tips that are identifiers of the structures, the reference among them, branch
-# lengths finite and not negative.
+# A tree for site_contrasts(): class phylo, rooted and binary, tips that are identifiers of the structures, the reference
+# among them, branch lengths finite and not negative, and, if it records a reference (sequence_tree() does), the same.
 check_tree <- function(tree, ids, reference) {
   if (!inherits(tree, "phylo")) {
     stop("`tree` must be of class `phylo`, from `sequence_tree()` or `ape::read.tree()`.", call. = FALSE)
+  }
+  tree_reference <- attr(tree, "reference")
+  if (!is.null(tree_reference) && !identical(tree_reference, reference)) {
+    stop(sprintf("`tree` was built for the reference %s, and the superposition's is %s.", tree_reference, reference), call. = FALSE)
+  }
+  if (!ape::is.rooted(tree) || !ape::is.binary(tree)) {
+    stop("`tree` must be rooted and binary: `ape::multi2di(tree, random = FALSE)` makes it so.", call. = FALSE)
   }
   unknown <- setdiff(tree$tip.label, ids)
   if (length(unknown) > 0) {

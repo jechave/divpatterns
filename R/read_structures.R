@@ -24,13 +24,12 @@
 #'   column per property, named by the property. Each row must be a residue of
 #'   the structures; residues without a row, and `NA` values, have no value.
 #'   The rows can be in any order. [mask_plddt()] needs a property named
-#'   `plddt`; [view_superposition()] shows every property.
+#'   `plddt`; [view_structures()] shows every property.
 #'
 #' @return A list of class `divpatterns_structures`. Its matrices have one row
 #'   per structure, named by its identifier, and one column per alignment
 #'   column:
 #'   - `id`: the identifiers, in the order of the alignment.
-#'   - `file`: the structure files, in the same order.
 #'   - `resno`, `insert`, `resname`: residue number, insertion code and
 #'     residue name, as in the files; `NA` at gaps, and `insert` is `NA` where
 #'     a residue has no insertion code.
@@ -41,7 +40,7 @@
 #'     `properties`; `NA` at gaps and where a residue has no value. An empty
 #'     list without `properties`.
 #'
-#' @seealso [read_alignment()], [mask_plddt()], [superpose()]
+#' @seealso [read_alignment()], [view_structures()], [mask_plddt()], [superpose()]
 #' @export
 #' @examples
 #' \dontrun{
@@ -111,7 +110,7 @@ read_structures <- function(files, alignment, properties = NULL) {
 
   structure(
     list(
-      id = ids, file = files, resno = resno, insert = insert, resname = resname,
+      id = ids, resno = resno, insert = insert, resname = resname,
       ca = ca_xyz, n = n_xyz, c = c_xyz, o = o_xyz,
       properties = place_properties(properties, ids, resno, insert)
     ),

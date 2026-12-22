@@ -78,16 +78,16 @@ test_that("masked coordinates do not touch the superposition", {
   plddt <- rbind(rep(90, 40), c(rep(40, 10), rep(90, 30)))
   a <- with_plddt(list(ref, homolog(1.5)), plddt)
   b <- with_plddt(list(ref, homolog(-1.5)), plddt)
-  a_masked <- superpose(mask_plddt(a))
-  b_masked <- superpose(mask_plddt(b))
+  a_masked <- superpose(mask_plddt(a), reference = 1)
+  b_masked <- superpose(mask_plddt(b), reference = 1)
   expect_equal(a_masked$structures$ca[2, , 11:40], b_masked$structures$ca[2, , 11:40], tolerance = 1e-10)
   expect_equal(unname(a_masked$structures$ca[2, , 11:40]), ref[, 11:40], tolerance = 1e-10)
-  unmasked_a <- superpose(a)
-  unmasked_b <- superpose(b)
+  unmasked_a <- superpose(a, reference = 1)
+  unmasked_b <- superpose(b, reference = 1)
   expect_gt(max(abs(unmasked_a$structures$ca[2, , 11:40] - unmasked_b$structures$ca[2, , 11:40])), 1e-3)
 })
 
-test_that("in the profile, a masked reference residue has no value and a masked homolog residue is not present", {
+test_that("in the profile, a masked residue is not present, of the reference as of a homolog", {
   set.seed(21)
   tree <- ape::rcoal(8)
   base <- helix(30)
@@ -96,12 +96,18 @@ test_that("in the profile, a masked reference residue has no value and a masked 
   plddt[1, 5] <- 50 # the reference (structure 1) at column 5
   plddt[3, 12] <- 50 # a homolog at column 12
   structures <- with_plddt(coords, plddt, ids = tree$tip.label)
-  p <- site_profile(site_contrasts(superpose(mask_plddt(structures)), tree))
+  superposition <- superpose(mask_plddt(structures), reference = 1)
+  masked <- site_contrasts(superposition, tree)
+  p <- site_profile(masked)
   expect_equal(p$column, 1:30)
-  expect_equal(p$n_nodes[p$column == 5], 0L)
-  expect_true(is.na(p$mlrsc[p$column == 5]))
+  expect_equal(p$n_nodes[p$column == 5], 6L)
   expect_equal(p$n_nodes[p$column == 12], 6L)
   expect_equal(p$n_nodes[!(p$column %in% c(5, 12))], rep(7L, 28))
+  # at column 5, the contrasts are those of the other seven structures, on the tree without the reference
+  moved <- lapply(2:8, function(k) superposition$structures$ca[k, , ])
+  others <- as_superposition(as_structures(moved, ids = tree$tip.label[-1]))
+  expected <- site_contrasts(others, ape::drop.tip(tree, tree$tip.label[1]))
+  expect_equal(sort(masked$sc[masked$column == 5]), sort(expected$sc[expected$column == 5]))
 })
 
 test_that("a single structure can be masked", {
@@ -109,10 +115,9 @@ test_that("a single structure can be masked", {
   expect_equal(unname(one$masked), matrix(c(FALSE, TRUE, FALSE), 1))
 })
 
-test_that("masking again keeps what was masked before, and the first coordinates", {
+test_that("masking again keeps what was masked before", {
   structures <- with_plddt(list(helix(4), helix(4)), rbind(c(40, 60, 90, 90), c(90, 90, 90, 90)))
   twice <- mask_plddt(mask_plddt(structures, 50), 70)
   once <- mask_plddt(structures, 70)
   expect_identical(twice, once)
-  expect_identical(twice$before_mask$ca, structures$ca)
 })

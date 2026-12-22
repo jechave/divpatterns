@@ -15,19 +15,17 @@ the cutoff is kept. A number from 0 to 100.}
 }
 \value{
 The structures, with the coordinates of the masked residues set to
-\code{NA}, and two more elements:
-\itemize{
-\item \code{masked}: a logical matrix with one row per structure and one column per
-alignment column, \code{TRUE} where a residue was masked.
-\item \code{before_mask}: a list with the coordinates \code{ca}, \code{n}, \code{c} and \code{o} of
-every residue, which \code{\link[=view_superposition]{view_superposition()}} needs to show the masked ones.
-}
+\code{NA}, and one more element, \code{masked}: a logical matrix with one row per
+structure and one column per alignment column, \code{TRUE} where a residue was
+masked.
 }
 \description{
 Removes the coordinates of residues whose pLDDT is below a cutoff, so that
 they count neither in the superposition nor in the contrasts and the
 profile. It must be used before \code{\link[=superpose]{superpose()}}:
-\code{\link[=read_structures]{read_structures()}} -> \code{mask_plddt()} -> \code{\link[=superpose]{superpose()}}.
+\code{\link[=read_structures]{read_structures()}} -> \code{mask_plddt()} -> \code{\link[=superpose]{superpose()}}. The buttons
+\emph{Highlight pLDDT below} of \code{\link[=view_structures]{view_structures()}} show which residues a cutoff
+would remove.
 }
 \details{
 A masked residue keeps its place in the alignment, its residue number and
@@ -36,8 +34,10 @@ treats it like a residue without coordinates. The alignment is not
 changed, so the tree of \code{\link[=sequence_tree]{sequence_tree()}} is the same with or without the
 mask.
 
-The reference is masked like any other structure: a residue of the
-reference below the cutoff has no contrasts, and no value in the profile.
+The reference is masked like any other structure. A residue of the
+reference below the cutoff does not count in the superposition, but its site
+keeps its contrasts, from the other structures, as any site does where some
+structure is masked.
 
 A structure without any pLDDT value (an experimental structure among
 models) is not masked. A structure with pLDDT values at some residues and
@@ -51,9 +51,8 @@ unreliable from setting the rotation.
 structures <- read_structures(files, alignment, properties = plddt_table)
 structures <- mask_plddt(structures, cutoff = 70)
 superposition <- superpose(structures, reference = "1abc_A")
-view_superposition(superposition) # shows the masked residues in orange
 }
 }
 \seealso{
-\code{\link[=read_structures]{read_structures()}}, \code{\link[=superpose]{superpose()}}
+\code{\link[=read_structures]{read_structures()}}, \code{\link[=superpose]{superpose()}}, \code{\link[=view_structures]{view_structures()}}
 }

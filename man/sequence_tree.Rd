@@ -4,17 +4,20 @@
 \alias{sequence_tree}
 \title{Tree of the aligned sequences}
 \usage{
-sequence_tree(alignment, reference = 1)
+sequence_tree(alignment, reference)
 }
 \arguments{
-\item{alignment}{An alignment from \code{\link[=read_alignment]{read_alignment()}}.}
+\item{alignment}{An alignment from \code{\link[=reference_columns]{reference_columns()}}.}
 
-\item{reference}{The protein that must stay in the tree, by its position in
-the alignment or by its identifier: the reference of \code{\link[=superpose]{superpose()}}.}
+\item{reference}{The reference, by its position in the alignment or by its
+identifier: the one given to \code{\link[=reference_columns]{reference_columns()}} and \code{\link[=superpose]{superpose()}}. It is
+never left out of the tree.}
 }
 \value{
 A rooted, binary tree of class \code{phylo} (see \code{\link[ape:read.tree]{ape::read.tree()}}),
-with the identifiers of the sequences as tip labels.
+with the identifiers of the sequences as tip labels. Its attribute
+\code{reference} is the identifier of the reference, which \code{\link[=site_contrasts]{site_contrasts()}}
+checks.
 }
 \description{
 Builds a neighbour-joining tree of the sequences of an alignment. It is the
@@ -22,6 +25,10 @@ tree that \code{\link[=site_contrasts]{site_contrasts()}} needs. A tree made by 
 used instead (see \code{\link[=site_contrasts]{site_contrasts()}}).
 }
 \details{
+The alignment must have only the reference's columns, from
+\code{\link[=reference_columns]{reference_columns()}}, so that the tree describes the same sites as the
+contrasts and the profile. It is an error if the reference has a gap in it.
+
 The distance between two sequences is \code{-log(identity)}, where \code{identity} is
 the share of identical residues among the columns where both have one. The
 tree is built by neighbour joining (\code{\link[ape:nj]{ape::nj()}}). Some sequences cannot be
@@ -30,10 +37,13 @@ in the tree, and are left out; a message names them:
 \item \strong{No identical residue.} Two sequences without any identical residue in
 the columns they share, or that share no column, have no finite distance.
 The sequence with most such pairs is left out (among equals, the one with
-the fewest residues), until none is left.
+the fewest residues), until none is left. A sequence with no residue in
+the reference's columns shares no column with any other.
 \item \strong{Identical sequences.} Of each set of sequences identical over the
 columns they share, only one is kept: the reference if it is in the set,
-otherwise the one with the most residues. Their distance is 0, and a
+otherwise the one with the most residues. Two homologs that differ only
+in their insertions are identical here, since the insertions are not in
+the reference's columns. Their distance is 0, and a
 contrast between them would divide by 0. Only the sequences count here:
 a structure whose coordinates are missing or masked is not told apart.
 \item \strong{Negative branches.} Neighbour joining can give a branch a negative
@@ -62,7 +72,7 @@ writeLines(c(
   ">4jkl_A", "MRSAFLAKNRQITFVRSHYSKQLEDRVGMI"
 ), file)
 alignment <- read_alignment(file)
-tree <- sequence_tree(alignment)
+tree <- sequence_tree(reference_columns(alignment, "1abc_A"), "1abc_A")
 plot(tree)
 }
 \references{
@@ -71,5 +81,5 @@ algorithms under equal and unequal evolutionary rates. \emph{Molecular Biology
 and Evolution} 11: 459-468.
 }
 \seealso{
-\code{\link[=read_alignment]{read_alignment()}}, \code{\link[=site_contrasts]{site_contrasts()}}
+\code{\link[=reference_columns]{reference_columns()}}, \code{\link[=site_contrasts]{site_contrasts()}}
 }

@@ -69,9 +69,8 @@ plot_contrasts <- function(contrasts, tree, mark = NULL, limits = NULL) {
     ggplot2::theme(panel.grid = ggplot2::element_blank())
 }
 
-# The numbers of the tree's nodes, each node followed by its descendants. The tree is made binary as in
-# site_contrasts(), so that the numbers are the same.
+# The numbers of the tree's nodes, each node followed by its descendants.
 clade_order <- function(tree) {
-  tree <- ape::ladderize(ape::multi2di(tree, random = FALSE))
+  tree <- ape::ladderize(tree)
   unique(stats::reorder(tree, "cladewise")$edge[, 1])
 }

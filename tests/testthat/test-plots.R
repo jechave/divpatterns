@@ -1,12 +1,11 @@
-# The contrasts of 12 structures at 8 residues, after Brownian motion on a random tree. The reference has no coordinates
-# at residue 3; only two structures have them at residue 6; residue 2 has the insertion code A.
+# The contrasts of 12 structures at 8 residues, after Brownian motion on a random tree. Only two structures have
+# coordinates at residues 3 and 6, so they have no contrasts; residue 2 has the insertion code A.
 plotted <- function(n = 12) {
   set.seed(31)
   tree <- ape::rcoal(n)
   coords <- brownian(tree, rep(1, 8))
-  for (k in 3:n) coords[[k]][, 6] <- NA
+  for (k in 3:n) coords[[k]][, c(3, 6)] <- NA
   structures <- as_structures(coords, ids = tree$tip.label)
-  structures$ca[1, , 3] <- NA
   structures$resno[, ] <- rep(c(10L, 10L, 11:16), each = n)
   structures$insert[, 2] <- "A"
   contrasts <- site_contrasts(as_superposition(structures), tree)
@@ -51,9 +50,9 @@ test_that("the rows of plot_contrasts() keep every clade together, each node bef
   }
 })
 
-test_that("plot_contrasts() accepts the tree as site_contrasts() does, and no other tree", {
+test_that("plot_contrasts() takes the tree given to site_contrasts(), and no other tree", {
   set.seed(8)
-  tree <- ape::unroot(ape::rcoal(6)) # three branches at the root
+  tree <- ape::rcoal(6)
   contrasts <- site_contrasts(as_superposition(as_structures(brownian(tree, rep(1, 4)), ids = tree$tip.label)), tree)
   expect_equal(nrow(drawn(plot_contrasts(contrasts, tree), "GeomTile")[[1]]), 4 * 5)
   expect_error(plot_contrasts(contrasts, ape::rcoal(4)), "nodes that are not in `tree`")

@@ -29,7 +29,7 @@ test_that("rotating a homolog's input does not change the profile", {
   coords <- lapply(brownian(tree, rep(0.5, 30)), function(m) m + helix(30))
   rotated <- coords
   rotated[[3]] <- rotation(0.9, 0.4, -1.7) %*% coords[[3]] + c(20, 0, -5)
-  profile_of <- function(coords) site_profile(site_contrasts(superpose(as_structures(coords, ids = tree$tip.label)), tree))
+  profile_of <- function(coords) site_profile(site_contrasts(superpose(as_structures(coords, ids = tree$tip.label), reference = 1), tree))
   expect_equal(profile_of(rotated), profile_of(coords), tolerance = 1e-8)
 })
 
@@ -46,7 +46,7 @@ test_that("the whole pipeline runs from files to the profile", {
   writeLines(paste0(">", names(sequences), "\n", sequences), fasta)
 
   alignment <- read_alignment(fasta)
-  tree <- sequence_tree(alignment)
+  tree <- sequence_tree(reference_columns(alignment, "a"), "a")
   structures <- read_structures(files, alignment)
   superposition <- superpose(structures, reference = "a")
   contrasts <- site_contrasts(superposition, tree)

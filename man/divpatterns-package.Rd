@@ -6,7 +6,7 @@
 \alias{divpatterns-package}
 \title{divpatterns: Patterns of Protein Evolutionary Divergence}
 \description{
-Functions to calculate and analyse patterns of protein evolutionary divergence at the sequence, structure and motion levels, from homologous proteins, given their structures and a sequence alignment.
+Calculates the profile of structural divergence of a family of homologous proteins along the residues of a reference protein, from their structures and the alignment of their sequences: Felsenstein's contrasts of the superposed structures along the tree of the family, averaged at each residue. Shows the superposed structures in the browser, to find odd ones.
 }
 \seealso{
 Useful links:

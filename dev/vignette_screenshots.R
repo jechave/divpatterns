@@ -1,4 +1,4 @@
-# The two screenshots of view_superposition() in the vignette: vignettes/page-lrsd.png and vignettes/page-plddt.png.
+# The two screenshots of view_structures() in the vignette: vignettes/page-lrsd.png and vignettes/page-plddt.png.
 # The page of the example family, without a mask, coloured by lrsd and by pLDDT. Needs Google Chrome.
 #
 #   Rscript dev/vignette_screenshots.R        (from the package folder)
@@ -14,11 +14,11 @@ plddt <- do.call(rbind, lapply(seq_len(nrow(files)), function(i) {
   ca <- atoms[atoms$elety == "CA", ]
   data.frame(id = files$id[i], resno = ca$resno, insert = ca$insert, plddt = ca$b)
 }))
-superposition <- superpose(read_structures(files, alignment, plddt))
+structures <- read_structures(files, alignment, plddt)
 
 dir <- tempfile("screenshots")
 dir.create(dir)
-page <- readLines(view_superposition(superposition, file.path(dir, "page.html"), title = "FKBP", open = FALSE), encoding = "UTF-8")
+page <- readLines(view_structures(structures, "AF-P62942-F1", file.path(dir, "page.html"), title = "FKBP", open = FALSE), encoding = "UTF-8")
 end <- max(which(page == "</body>"))
 for (measure in c("lrsd", "plddt")) {
   # choose the colours and the reference's columns by clicking the page's buttons, once it is drawn

@@ -82,26 +82,40 @@ test_that("structures not in the tree have no contrasts, and the tree's tips mus
   expect_error(site_contrasts(x, negative), "not negative")
 })
 
-test_that("a tree from a file is used as it is, with more than two branches at the root", {
+test_that("a tree with more than two branches at the root, or at any node, is an error that says what to do", {
   set.seed(17)
   file <- withr::local_tempfile(lines = "(a:0.1,b:0.2,(c:0.1,d:0.3):0.2);")
   tree <- ape::read.tree(file)
   x <- as_superposition(as_structures(lapply(1:4, function(k) matrix(rnorm(6), 3)), ids = letters[1:4]))
-  contrasts <- site_contrasts(x, tree)
+  expect_error(site_contrasts(x, tree), "rooted and binary: `ape::multi2di(tree, random = FALSE)`", fixed = TRUE)
+  expect_error(site_contrasts(x, ape::read.tree(text = "((a:1,b:1,c:1):1,d:1);")), "rooted and binary")
+  binary <- ape::multi2di(tree, random = FALSE)
+  contrasts <- site_contrasts(x, binary)
   expect_equal(as.vector(table(contrasts$column)), c(3L, 3L))
-  expect_equal(contrasts, site_contrasts(x, ape::multi2di(tree, random = FALSE)))
+  expect_setequal(contrasts$node, ape::Ntip(binary) + 1:3) # the node numbers of the tree given
+})
+
+test_that("a tree from sequence_tree() must have the superposition's reference", {
+  set.seed(22)
+  tree <- ape::rcoal(5, tip.label = letters[1:5])
+  x <- as_superposition(as_structures(lapply(1:5, function(k) matrix(rnorm(9), 3)), ids = letters[1:5]))
+  attr(tree, "reference") <- "a"
+  expect_no_error(site_contrasts(x, tree))
+  attr(tree, "reference") <- "b"
+  expect_error(site_contrasts(x, tree), "`tree` was built for the reference b, and the superposition's is a.", fixed = TRUE)
 })
 
 test_that("almost identical proteins in the tree are an error that names them", {
   set.seed(18)
   x <- as_superposition(as_structures(lapply(1:5, function(k) matrix(rnorm(6), 3)), ids = letters[1:5]))
-  iqtree <- ape::read.tree(text = "(a:0.1,((b:0.000001,d:0.000001):0.2,c:0.1):0.1,e:0.3);")
+  binary <- function(text) ape::multi2di(ape::read.tree(text = text), random = FALSE)
+  iqtree <- binary("(a:0.1,((b:0.000001,d:0.000001):0.2,c:0.1):0.1,e:0.3);")
   expect_error(site_contrasts(x, iqtree), "between b and d are too short")
-  zero <- ape::read.tree(text = "(a:0.1,((b:0,d:0):0.2,c:0.1):0.1,e:0.3);")
+  zero <- binary("(a:0.1,((b:0,d:0):0.2,c:0.1):0.1,e:0.3);")
   expect_error(site_contrasts(x, zero), "between b and d are too short")
   expect_no_error(suppressMessages(site_contrasts(x, ape::drop.tip(iqtree, "d"))))
   # one branch of length 0 is not a problem when its sister has a length
-  one <- ape::read.tree(text = "(a:0.1,((b:0,d:0.1):0.2,c:0.1):0.1,e:0.3);")
+  one <- binary("(a:0.1,((b:0,d:0.1):0.2,c:0.1):0.1,e:0.3);")
   expect_no_error(site_contrasts(x, one))
 })
 

@@ -2,7 +2,6 @@ test_that("residues are placed in their alignment columns", {
   toy <- toy_family(withr::local_tempdir())
   structures <- read_structures(toy$files, toy$alignment)
   expect_equal(structures$id, c("ref", "h1", "h2"))
-  expect_equal(structures$file, toy$files$file)
   expect_equal(which(is.na(structures$resno[1, ])), 21:22)
   expect_equal(which(is.na(structures$resno[2, ])), c(11:13, 21:22))
   expect_equal(structures$resno[3, ], 1:32)
@@ -46,14 +45,15 @@ test_that("residues with insertion codes are told apart", {
 
 test_that("structures read from files superpose as expected", {
   toy <- toy_family(withr::local_tempdir())
-  x <- superpose(read_structures(toy$files, toy$alignment))
+  x <- superpose(read_structures(toy$files, toy$alignment), reference = "ref")
+  d2 <- squared_distances(x)
   # h1 is a rigid copy, up to the 3 decimals of PDB coordinates
-  expect_equal(sum(!is.na(x$d2[2, ])), 27)
-  expect_lt(max(x$d2[2, ], na.rm = TRUE), 1e-5)
+  expect_equal(sum(!is.na(d2[2, ])), 27)
+  expect_lt(max(d2[2, ], na.rm = TRUE), 1e-5)
   # h2: residues 26-30 (columns 28-32) moved 4 A; the others lie on the reference. Within 0.01 A, not exactly: the
   # moved residues still add to the TM-score, and with coordinates rounded to 3 decimals the best fit found is
   # tilted towards them by a few thousandths of an Angstrom
-  d <- sqrt(x$d2[3, ])
+  d <- sqrt(d2[3, ])
   expect_lt(max(d[setdiff(which(!is.na(d)), 28:32)]), 0.01)
   expect_lt(max(abs(d[28:32] - 4)), 0.01)
 })

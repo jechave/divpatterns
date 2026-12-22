@@ -18,14 +18,17 @@ test_that("the distance is -log(identity) over the columns both sequences have",
   expect_equal(d["a", "c"], 0)
   expect_equal(d["b", "c"], 0)
   expect_equal(diag(d), c(a = 0, b = 0, c = 0))
+  # from one sequence, the same row
+  expect_equal(sequence_distances(alignment, from = "b"), d["b", , drop = FALSE])
 })
 
 test_that("the tree is the neighbour-joining tree, rooted and binary", {
   set.seed(3)
   alignment <- random_alignment(9)
-  tree <- sequence_tree(alignment)
+  tree <- sequence_tree(alignment, "s1")
   expect_setequal(tree$tip.label, rownames(alignment))
   expect_true(ape::is.rooted(tree) && ape::is.binary(tree))
+  expect_equal(attr(tree, "reference"), "s1")
   nj <- ape::nj(sequence_distances(alignment))
   expect_gt(min(nj$edge.length), 0)   # no negative branch to repair in this example
   ids <- rownames(alignment)
@@ -35,15 +38,34 @@ test_that("the tree is the neighbour-joining tree, rooted and binary", {
 test_that("one of each set of identical sequences is kept: the reference, or the longest", {
   set.seed(14)
   alignment <- random_alignment(8)
-  alignment["s4", ] <- alignment["s1", ]   # identical to the reference, and longer (the reference loses column 30)
+  alignment["s4", ] <- alignment["s1", ]   # identical to the reference
   alignment["s3", ] <- alignment["s2", ]   # identical, with fewer residues (3 loses columns 1-2)
-  alignment["s1", 30] <- "-"
   alignment["s3", 1:2] <- "-"
-  expect_message(tree <- sequence_tree(alignment), "identical to another sequence: s4, s3.", fixed = TRUE)
+  expect_message(tree <- sequence_tree(alignment, "s1"), "identical to another sequence: s4, s3.", fixed = TRUE)
   expect_setequal(tree$tip.label, paste0("s", c(1, 2, 5:8)))
   # with the other as reference, it is the one kept
   expect_message(tree <- sequence_tree(alignment, reference = "s4"), "identical to another sequence: s1, s3.", fixed = TRUE)
   expect_true("s4" %in% tree$tip.label)
+})
+
+test_that("the reference must have no gaps: the alignment of its columns, which other columns do not change", {
+  set.seed(19)
+  alignment <- random_alignment(8)
+  # insertions of s2 and s5, where the reference has gaps
+  inserted <- cbind(alignment[, 1:10], c("-", "W", "-", "-", "W", "-", "-", "-"), alignment[, 11:30])
+  expect_error(sequence_tree(inserted, "s1"), 'has gaps in `alignment`: give the alignment of its columns, `reference_columns(alignment, "s1")`', fixed = TRUE)
+  trimmed <- reference_columns(inserted, "s1")
+  expect_identical(trimmed, alignment)
+  expect_equal(sequence_tree(trimmed, "s1"), sequence_tree(alignment, "s1"))
+})
+
+test_that("reference_columns() keeps the columns where the reference has a residue, and every sequence", {
+  alignment <- rbind(a = c("M", "-", "K", "T", "-"), b = c("M", "G", "-", "S", "C"), c = c("-", "G", "-", "-", "C"))
+  expect_equal(reference_columns(alignment, "a"), alignment[, c(1, 3, 4)])
+  expect_equal(reference_columns(alignment, 2), alignment[, c(1, 2, 4, 5)])
+  expect_equal(reference_columns(alignment, "c")["a", ], c("-", "-"))
+  expect_error(reference_columns(alignment, "d"), "`reference` must be one protein")
+  expect_error(reference_columns(alignment), "reference")
 })
 
 test_that("a sequence without a distance to another is left out, not the whole tree", {
@@ -56,7 +78,7 @@ test_that("a sequence without a distance to another is left out, not the whole t
   distance <- sequence_distances(alignment)
   expect_false(is.finite(distance["s2", "s6"]))
   expect_equal(distance["s4", "s7"], Inf)
-  expect_message(tree <- sequence_tree(alignment), "no identical residue with another sequence: s7, s6.", fixed = TRUE)
+  expect_message(tree <- sequence_tree(alignment, "s1"), "no identical residue with another sequence: s7, s6.", fixed = TRUE)
   expect_setequal(tree$tip.label, paste0("s", 1:5))
   # the reference stays, and the others go
   expect_equal(without_distance(distance, rowSums(alignment != "-"), "s6"), c("s7", "s2", "s3"))
@@ -97,8 +119,9 @@ test_that("a tip on a negative branch longer than its sister is left out and the
 test_that("too few sequences, and a reference that is not there, are errors", {
   set.seed(6)
   alignment <- random_alignment(4)
-  expect_error(sequence_tree(alignment[1:2, ]), "Fewer than 3 sequences")
+  expect_error(sequence_tree(alignment[1:2, ], "s1"), "Fewer than 3 sequences")
   expect_error(sequence_tree(alignment, reference = "nobody"), "`reference` must be one protein")
+  expect_error(sequence_tree(alignment), "reference")
 })
 
 test_that("a negative branch at the base of the tree is an error", {

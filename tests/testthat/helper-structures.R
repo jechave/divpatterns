@@ -21,7 +21,7 @@ as_structures <- function(coords, ids = paste0("s", seq_along(coords))) {
   present <- matrix(!is.na(ca[, "x", ]), length(coords), dimnames = list(ids, NULL))
   structure(
     list(
-      id = ids, file = rep(NA_character_, length(ids)),
+      id = ids,
       resno = ifelse(present, col(present), NA_integer_),
       insert = matrix(NA_character_, length(ids), n_columns, dimnames = list(ids, NULL)),
       resname = ifelse(present, "ALA", NA_character_),
@@ -29,6 +29,14 @@ as_structures <- function(coords, ids = paste0("s", seq_along(coords))) {
     ),
     class = "divpatterns_structures"
   )
+}
+
+# Squared distances from each structure's Calpha to the reference's, after a superposition: structures x columns, NA where
+# either has no coordinates.
+squared_distances <- function(superposition) {
+  ca <- superposition$structures$ca
+  ref <- ca[superposition$reference, , ]
+  t(vapply(dimnames(ca)[[1]], function(id) colSums((ca[id, , ] - ref)^2), numeric(dim(ca)[3])))
 }
 
 # A superposition made directly from structures, the coordinates taken as already superposed.
@@ -87,7 +95,7 @@ toy_family <- function(dir) {
 # A JSON array with nulls as a numeric vector with NA.
 num <- function(x) vapply(x, \(v) if (is.null(v)) NA_real_ else v, 1)
 
-# The data written into a page by view_superposition().
+# The data written into a page by view_structures().
 read_page_data <- function(file) {
   lines <- readLines(file, encoding = "UTF-8")
   i <- grep('<script id="data" type="application/json">', lines, fixed = TRUE)
