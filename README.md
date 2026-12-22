@@ -14,9 +14,11 @@ The package is in early development.
 ## Installation
 
 ``` r
-# install.packages("pak")
-pak::pak("jechave/divpatterns")
+# install.packages("remotes")
+remotes::install_github("jechave/divpatterns", dependencies = TRUE, build_vignettes = TRUE)
 ```
+
+This also installs the vignette, and the packages needed to build it.
 
 ## Getting started
 
@@ -26,9 +28,6 @@ the package, and explains each step:
 ``` r
 vignette("divpatterns")
 ```
-
-To have it, install the package with
-`remotes::install_github("jechave/divpatterns", build_vignettes = TRUE)`.
 
 ## From the files to the profile
 
@@ -86,6 +85,35 @@ satisfy.
 
 With a large family, `superpose(structures, "1abc_A", cores = 12)` superposes 12 homologs
 at the same time (not on Windows).
+
+## What is left out, and how you are told
+
+Some proteins and residues cannot be used, and are left out. Except where noted
+below, a message says which, and why: read the messages.
+
+- **`superpose()`** leaves out a homolog that shares fewer than `min_shared`
+  residues (22 by default) with the reference. A message names it, with the
+  number of residues it shares, and `superposition$left_out` lists it. It has no
+  contrasts. See `?superpose`.
+- **`sequence_tree()`** leaves out of the tree, with a message naming them:
+  - sequences without a distance to some other sequence: no identical residue
+    in the columns they share, or no column in common. They are left out one
+    at a time, the one with most such pairs first, until every pair left has a
+    distance;
+  - all but one of a set of identical sequences (their distance is 0, and a
+    contrast between them would divide by 0): the reference is kept, or else
+    the one with most residues;
+  - a sequence at the end of a negative branch longer than its sister.
+
+  The reference is never left out. See `?sequence_tree`.
+- **`site_contrasts()`** gives no contrasts to the structures that are not in
+  the tree; a message says how many, and names them. At a residue where fewer
+  than 3 structures have coordinates, there are no contrasts: the residue has
+  one row with `NA`, no value in the profile, and a gap in the plots. There is
+  no message for this. See `?site_contrasts`.
+
+`mask_plddt()` removes coordinates too, but only when you call it, with the
+cutoff you choose.
 
 ## Plots
 
