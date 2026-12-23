@@ -24,8 +24,7 @@ The calculation has five steps:
 
 1. **Read** the alignment and the structures.
 2. **Look** at the structures, superposed on the reference.
-3. **Mask** the residues whose coordinates are not reliable, if any, and
-   **superpose** the structures.
+3. **Superpose** the structures on the reference.
 4. Calculate the **contrasts**: compare the structures along the tree of the
    family.
 5. Average the contrasts of each residue into the **profile**.
@@ -38,10 +37,9 @@ library(divpatterns)
 
 ## The example family
 
-The package comes with the structures of human FKBP12, a small enzyme of 108
-residues, and 20 of its homologs. They are models predicted by AlphaFold, and
-they have only their backbone atoms. Human FKBP12 is the first protein of the
-alignment, and will be the reference.
+The package comes with the crystal structures of human FKBP12, a small enzyme
+of 107 residues (PDB 1d6o), and 10 of its homologs.
+Human FKBP12 is the first protein of the alignment, and will be the reference.
 
 ```{r}
 folder <- system.file("extdata/fkbp", package = "divpatterns")
@@ -68,22 +66,8 @@ files <- data.frame(id = ids, file = file.path(folder, paste0(ids, ".pdb")))
 head(ids)
 ```
 
-AlphaFold gives each residue a confidence from 0 to 100, the pLDDT, and writes
-it in the B-factor column of its files. We put it in a table, with one row for
-each residue, so that it can be used later. With crystal structures this is not
-needed.
-
 ```{r}
-plddt_of <- function(id, file) {
-  atoms <- bio3d::read.pdb(file)$atom
-  ca <- atoms[atoms$elety == "CA", ]
-  data.frame(id = id, resno = ca$resno, insert = ca$insert, plddt = ca$b)
-}
-plddt <- do.call(rbind, Map(plddt_of, ids, files$file))
-rownames(plddt) <- NULL
-head(plddt, 3)
-
-structures <- read_structures(files, alignment, properties = plddt)
+structures <- read_structures(files, alignment)
 structures
 ```
 
@@ -98,7 +82,7 @@ homolog in another conformation, a segment poorly modelled or poorly aligned.
 interactive page in the browser:
 
 ```{r, eval = FALSE}
-view_structures(structures, reference = "AF-P62942-F1", title = "FKBP")
+view_structures(structures, reference = "1d6o_A", title = "FKBP")
 ```
 
 ```{r, echo = FALSE, fig.alt = "Screenshot of the page: the matrix of distances, the 3D superposition and a plot of two homologs"}
@@ -111,31 +95,19 @@ from dark purple (0.25 Å or less) to yellow (4 Å or more). The 3D view and the
 plot show the homologs you choose, by clicking their rows. Point at a cell to
 see that residue in 3D.
 
-In this family, about half of the homologs are far from the reference in the last
-25 residues, and two of them in the first residues. Is this divergence? Colouring by pLDDT
-gives a hint:
+In this family, most homologs are far from the reference in a few places:
+residues 12 to 14, around residue 40, and around residue 90. Light grey cells
+are gaps: residues of the reference that the homolog lacks, such as residues 42
+to 51 in 3b7x_A. Nothing here looks odd, such as a homolog far from the reference
+everywhere.
 
-```{r, echo = FALSE, fig.alt = "Screenshot of the page coloured by pLDDT"}
-knitr::include_graphics("page-plddt.png")
-```
+## 3. Superpose
 
-In many of those homologs, the same regions are yellow or orange: AlphaFold has
-low confidence in them. Their coordinates may be far from the reference because
-the prediction is wrong, not because the protein has diverged.
-
-The buttons *Highlight pLDDT below* of the page show in orange the residues
-below a cutoff.
-
-## 3. Mask the unreliable residues, and superpose
-
-`mask_plddt()` removes the coordinates of the residues whose pLDDT is below a
-cutoff. They then count neither in the superposition nor in what follows. The
-files place each protein anywhere in space, and `superpose()` moves every
+The files place each protein anywhere in space. `superpose()` moves every
 homolog onto the reference:
 
 ```{r}
-masked <- mask_plddt(structures, cutoff = 70)
-superposition <- superpose(masked, reference = "AF-P62942-F1")
+superposition <- superpose(structures, reference = "1d6o_A")
 superposition
 ```
 
@@ -143,9 +115,8 @@ The TM-score measures how similar each homolog is to the reference, from 0 to 1
 (identical). A residue that is far from its counterpart counts little in it, so
 the structures are superposed on what they have in common.
 
-The mask is a choice. It removes wrong coordinates, but it may also remove real
-divergence, because flexible segments often have a low pLDDT and may also
-diverge fast. At the end we compare the profiles with and without it.
+With predicted models, such as AlphaFold's, some coordinates may be wrong:
+see *Predicted models* at the end.
 
 ## 4. Calculate the contrasts
 
@@ -162,7 +133,7 @@ it is built only from the columns where the reference has a residue, and not
 from the insertions of some homologs. `reference_columns()` keeps those columns:
 
 ```{r}
-reference_alignment <- reference_columns(alignment, reference = "AF-P62942-F1")
+reference_alignment <- reference_columns(alignment, reference = "1d6o_A")
 dim(reference_alignment)
 ```
 
@@ -171,7 +142,7 @@ in its column; this is why the columns are dropped here, and not before.
 `sequence_tree()` builds the tree:
 
 ```{r tree, fig.height = 4}
-tree <- sequence_tree(reference_alignment, reference = "AF-P62942-F1")
+tree <- sequence_tree(reference_alignment, reference = "1d6o_A")
 
 par(mar = c(2, 0, 0, 0), xpd = TRUE)
 ape::plot.phylo(tree, cex = 0.7)
@@ -191,7 +162,7 @@ than once.
 
 ```{r}
 contrasts <- site_contrasts(superposition, tree)
-head(contrasts[contrasts$resno == 33, ])
+head(contrasts[contrasts$resno == 41, ])
 ```
 
 There is one row for each residue and node. The column `lrsc` is `sc` as a
@@ -204,15 +175,15 @@ tree from it, and read it with `ape::read.tree()`; see `?site_contrasts`.
 active site.
 
 ```{r contrasts, fig.height = 3.6}
-active_site <- c(27, 37, 38, 57, 83, 100)
+active_site <- c(26, 36, 37, 56, 82, 99)
 plot_contrasts(contrasts, tree, mark = active_site)
 ```
 
 Each row is a node, with the nodes of the same clade together. White cells have
 no contrast, because one of the two sides has no coordinates: the residue is
-masked or missing. A vertical band of high
-values is a residue that diverges in the whole family, such as those near residue
-33. A high value in a few rows is a change in some of the proteins only.
+missing. A vertical band of high values is a residue that diverges in the whole
+family, such as residues 12 to 14. A high value in a few rows is a change in
+some of the proteins only.
 
 `plot_distributions()` shows the same values in another way: how they are
 distributed at each residue.
@@ -231,43 +202,54 @@ plot_profile(profile, mark = active_site)
 ```
 
 The band is an approximate 95% interval of the mean, and the grey bars are the
-number of nodes behind each value. Where the bars are low, few proteins have
-reliable coordinates, and the value is less certain, as it is here around residue 95.
+number of nodes behind each value. Where the bars are low, fewer proteins have
+coordinates, and the value is less certain.
+
+The profile is high in three loops, around residues 13, 41 and 89, and at the
+last residue; it is low at the active site, where residues 26 and 99 are among
+the least divergent.
 
 ```{r, include = FALSE}
 value <- setNames(profile$mlrsc, profile$resno)
-difference <- value[["33"]] - value[["26"]]
+difference <- value[["41"]] - value[["26"]]
 ```
 
-Since `mlrsc` is a logarithm, differences between residues are ratios. Residue 33
+Since `mlrsc` is a logarithm, differences between residues are ratios. Residue 41
 is `r round(difference, 1)` above residue 26. This means that, for the same amount of sequence
-evolution, residue 33 has typically moved exp(`r round(difference, 1)`), about
+evolution, residue 41 has typically moved exp(`r round(difference, 1)`), about
 `r round(exp(difference))`, times as far as residue 26.
 
 The shape of the profile is what matters. Its level depends on the units of the
 branches of the tree, so it can only be compared between families if their trees
 were made in the same way.
 
-## What the mask changed
+## Predicted models
 
-```{r comparison, fig.height = 5.5}
-library(patchwork)
-library(ggplot2)
+With models predicted by AlphaFold, some coordinates may be wrong: a segment
+predicted with low confidence can be far from the reference because the
+prediction is wrong, not because the protein has diverged. AlphaFold gives each
+residue a confidence from 0 to 100, the pLDDT, in the B-factor column of its
+files. Read it as a property of the residues, look at it in the page, and, if
+you decide to, remove the residues below a cutoff with `mask_plddt()` before
+superposing:
 
-unmasked <- superpose(structures, reference = "AF-P62942-F1")
-unmasked_profile <- site_profile(site_contrasts(unmasked, tree))
+```{r, eval = FALSE}
+plddt_of <- function(id, file) {
+  atoms <- bio3d::read.pdb(file)$atom
+  ca <- atoms[atoms$elety == "CA", ]
+  data.frame(id = id, resno = ca$resno, insert = ca$insert, plddt = ca$b)
+}
+plddt <- do.call(rbind, Map(plddt_of, files$id, files$file))
 
-same_axis <- c(-2.5, 3.5)
-without_mask <- plot_profile(unmasked_profile, active_site, same_axis) +
-  ggtitle("Without the mask")
-with_mask <- plot_profile(profile, active_site, same_axis) +
-  ggtitle("With the mask at pLDDT 70")
-without_mask / with_mask
+structures <- read_structures(files, alignment, properties = plddt)
+view_structures(structures, reference = "1abc_A") # colour by pLDDT; Highlight pLDDT below
+superposition <- superpose(mask_plddt(structures, cutoff = 70), reference = "1abc_A")
 ```
 
-Without the mask, the last 20 residues seem to be the ones that diverge most. With
-it, most of that rise disappears: it came from residues with a low pLDDT. The
-peak near residue 33 is still there.
+The masked residues count neither in the superposition nor in the contrasts.
+The mask is a choice: it removes wrong coordinates, but it may also remove real
+divergence, because flexible segments often have a low pLDDT. Compare the
+profiles with and without it.
 
 ## With your own family
 
@@ -305,8 +287,7 @@ Some advice:
 Felsenstein J (1985). Phylogenies and the comparative method. *The American
 Naturalist* 125: 1-15.
 
-The structures are from the AlphaFold Protein Structure Database, under the CC BY
-4.0 licence (Jumper J et al. 2021, *Nature* 596: 583-589; Varadi M et al. 2022,
-*Nucleic Acids Research* 50: D439-D444). The homologs were selected and aligned by
-Mathilde Carpentier. The active site is from the Mechanism and Catalytic Site
+The structures are from the Protein Data Bank (Berman HM et al. 2000, *Nucleic
+Acids Research* 28: 235-242). The homologs were selected and aligned by Mathilde
+Carpentier. The active site is from the Mechanism and Catalytic Site
 Atlas (Ribeiro AJM et al. 2018, *Nucleic Acids Research* 46: D618-D623).

@@ -44,7 +44,9 @@ must be changed.
     * The buttons of the pLDDT mask are now called *Highlight pLDDT below*.
     * Pages of large families are written about 10 times faster.
 * New vignette, `vignette("divpatterns")`, which goes through the calculation with
-  a family of 21 AlphaFold models, included in the package (`extdata/fkbp`).
+  a family of 11 crystal structures, included in the package (`extdata/fkbp`).
+* New vignette, `vignette("fitting")`, which fits the MSA model (package
+  msamodel) and fit12 to the profile.
 * Coordinates and TM-scores are named by structure: for example,
   `superposition$tm["2def_B"]`.
 * The structures no longer keep the names of their files.

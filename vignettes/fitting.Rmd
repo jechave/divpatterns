@@ -1,0 +1,265 @@
+---
+title: "Fitting models to a profile"
+output:
+  rmarkdown::html_vignette:
+    toc: true
+vignette: >
+  %\VignetteIndexEntry{Fitting models to a profile}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+needed <- c("msamodel", "penm", "scam", "ggplot2", "patchwork")
+available <- all(vapply(needed, requireNamespace, logical(1), quietly = TRUE))
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7, fig.height = 3.2, out.width = "100%", dpi = 110,
+                      eval = available)
+```
+
+```{r, eval = !available, echo = FALSE, results = "asis"}
+cat("**This vignette needs the packages msamodel, penm, scam, ggplot2 and patchwork, which are not installed;",
+    "its code is shown but not run.** Install them with",
+    "`remotes::install_github(\"jechave/divpatterns\", dependencies = TRUE, build_vignettes = TRUE)`.")
+```
+
+A profile of structural divergence says which residues of a protein have
+diverged much over evolution, and which little. Why that pattern? This vignette
+fits two models to a profile, and shows how well each explains it:
+
+- **The MSA model** (package [msamodel](https://github.com/jechave/msamodel)).
+  Mutations deform the structure; they are fixed or lost depending on their
+  effect on the stability of the protein and on its active site. The model
+  predicts the profile from the structure of the reference protein alone, and
+  the fit estimates two selection strengths.
+- **fit12**, a statistical model: the profile as the sum of two increasing
+  curves, one of how flexible each residue is, and one of how far it is from the
+  active site.
+
+Both start from an elastic network model (ENM) of the reference protein, built
+with the package [penm](https://github.com/jechave/penm).
+
+## 1. The profile
+
+We use the profile of the vignette *From structures to a profile of divergence*
+(`vignette("divpatterns")`), which explains each step: the crystal structures
+of human FKBP12 and 10 of its homologs.
+
+```{r profile}
+library(divpatterns)
+
+folder <- system.file("extdata/fkbp", package = "divpatterns")
+reference <- "1d6o_A"
+alignment <- read_alignment(file.path(folder, "alignment.fasta"))
+ids <- rownames(alignment)
+files <- data.frame(id = ids, file = file.path(folder, paste0(ids, ".pdb")))
+
+structures <- read_structures(files, alignment)
+superposition <- superpose(structures, reference = reference)
+tree <- sequence_tree(reference_columns(alignment, reference), reference)
+profile <- site_profile(site_contrasts(superposition, tree))
+
+active_site <- c(26, 36, 37, 56, 82, 99)
+plot_profile(profile, mark = active_site)
+```
+
+The models are fitted to `mlrsc`, the value of each residue, at the residues
+that have one:
+
+```{r}
+observed <- profile[!is.na(profile$mlrsc), c("resno", "mlrsc", "se")]
+nrow(observed)
+```
+
+## 2. Check that the reference's chain is not broken
+
+The ENM joins each residue to its neighbours in space, and the model of
+mutations assumes that consecutive residues are bonded. If the structure of the
+reference has a missing segment, as crystal structures often do, the two ends
+would be treated as bonded, and the model would be wrong. **Neither penm nor
+msamodel checks this**, so check it before building the ENM.
+
+In a protein chain, consecutive Cα atoms are about 3.8 Å apart. A larger
+distance means that residues are missing between them:
+
+```{r chain}
+reference_pdb <- bio3d::read.pdb(file.path(folder, paste0(reference, ".pdb")))
+ca <- reference_pdb$atom[reference_pdb$calpha, ]
+xyz <- as.matrix(ca[, c("x", "y", "z")])
+step <- sqrt(rowSums(diff(xyz)^2)) # distance from each Calpha to the next one
+max(step)
+if (any(step > 4.2)) {
+  stop("The reference's chain is broken after residues ", toString(ca$resno[step > 4.2]))
+}
+```
+
+The largest step is `r if (available) round(max(step), 1) else "below 4.2"` Å, so the chain of this structure of FKBP12 is
+whole. With a broken reference, choose another protein of the family as the
+reference, one whose structure is complete, or use a model predicted by
+AlphaFold for the same protein.
+
+## 3. The ENM of the reference
+
+As in msamodel's documentation: one node per Cα, the `ming_wall` network with a
+cutoff of 10.5 Å, and its model of mutations, `lfenm`.
+
+```{r enm}
+library(penm)
+library(msamodel)
+
+enm <- set_enm(reference_pdb, node = "ca", model = "ming_wall", d_max = 10.5,
+               mut_model = "lfenm", mut_dl_sigma = 0.3, mut_sd_min = 2,
+               alphabet_size = 10, ensemble = 1L)
+```
+
+The ENM gives two properties of each residue: how much it fluctuates, `rmsf`,
+and its distance to the nearest residue of the active site, `dactive`.
+
+```{r properties}
+properties <- data.frame(
+  resno = get_pdb_site(enm),
+  rmsf = sqrt(get_msf_site(enm)),
+  dactive = get_dactive(enm, active_site)
+)
+observed <- merge(observed, properties, by = "resno")
+head(observed)
+```
+
+These are the two properties fit12 uses. Here is the profile against each:
+
+```{r scatter, fig.height = 3}
+library(ggplot2)
+library(patchwork)
+theme_set(theme_minimal(base_size = 11))
+
+by_rmsf <- ggplot(observed, aes(log(rmsf), mlrsc)) + geom_point(size = 1)
+by_dactive <- ggplot(observed, aes(dactive, mlrsc)) + geom_point(size = 1) + xlab("dactive (Å)")
+by_rmsf + by_dactive
+```
+
+Both relations are clear, but loose: the more flexible residues, and those far
+from the active site, tend to diverge more.
+
+## 4. The MSA model
+
+`generate_spm()` simulates every single-point mutation of the reference: how
+much each one moves each residue, and how much it changes the stability and the
+active site. This is the slow step, a few seconds here.
+
+```{r spm}
+spm <- generate_spm(enm, pdb_site_active = active_site)
+```
+
+`fit_lrmsd_msa_site()` finds the two selection strengths that best reproduce the
+profile: `a1` for stability, and `a2` for the active site. (msamodel calls the
+profile `lrmsd`; here it is `mlrsc`.) Only the **shape** of the profile is
+fitted: both the observed and the predicted profile are centred on their mean
+before they are compared. The level of `mlrsc` depends on the units of the tree,
+and the model does not predict it.
+
+```{r msa-fit}
+msa <- fit_lrmsd_msa_site(spm, observed$resno, observed$mlrsc)
+c(a1 = msa$a1, se_a1 = msa$se_a1, a2 = msa$a2, se_a2 = msa$se_a2)
+msa$gof$D2
+```
+
+`D2` is the fraction of the variation of the profile that the model explains:
+1 is a perfect fit, 0 is no better than a flat line.
+
+`predict_profiles()` gives the profile predicted with those strengths, centred
+(`nlrmsd`), with its standard error:
+
+```{r msa-predict}
+predicted <- predict_profiles(msa, spm, metric = "nlrmsd")$site
+head(predicted)
+```
+
+## 5. fit12
+
+fit12 fits the profile as the sum of an increasing curve of `log(rmsf)` and an
+increasing curve of `dactive`, with the package scam (shape-constrained additive
+models):
+
+```{r fit12, message = FALSE}
+library(scam)
+
+fit12 <- scam(mlrsc ~ s(log(rmsf), bs = "mpi") + s(dactive, bs = "mpi"),
+              data = observed, optimizer = c("efs", "bfgs"))
+fit12_curve <- predict(fit12, se.fit = TRUE)
+summary(fit12)$dev.expl
+```
+
+`dev.expl` is its `D2`: the fraction of the variation explained.
+
+## 6. The two fits, side by side
+
+The observed profile is drawn as `plot_profile()` draws it, in blue; each model
+is a line in its own colour, with its 95% band. The predictions are centred, so
+they are moved to the mean of the observed profile.
+
+```{r comparison, fig.height = 5}
+centre <- mean(observed$mlrsc)
+msa_curve <- data.frame(resno = predicted$pdb_site, value = predicted$nlrmsd_msa + centre,
+                        se = predicted$nlrmsd_msa_se)
+fit12_values <- data.frame(resno = observed$resno, value = fit12_curve$fit, se = fit12_curve$se.fit)
+
+panel <- function(curve, model, colour) {
+  colours <- setNames(c("#08306b", colour), c("observed", model))
+  bands <- setNames(c("#9dbfe0", colour), c("observed", model))
+  ggplot(mapping = aes(resno)) +
+    geom_vline(xintercept = active_site, linetype = "dashed", linewidth = 0.3, colour = "grey45") +
+    geom_ribbon(data = observed, aes(ymin = mlrsc - 1.96 * se, ymax = mlrsc + 1.96 * se, fill = "observed")) +
+    geom_ribbon(data = curve, aes(ymin = value - 1.96 * se, ymax = value + 1.96 * se, fill = model), alpha = 0.3) +
+    geom_line(data = observed, aes(y = mlrsc, colour = "observed"), linewidth = 0.5) +
+    geom_line(data = curve, aes(y = value, colour = model), linewidth = 0.5) +
+    scale_colour_manual(values = colours, breaks = names(colours), name = NULL) +
+    scale_fill_manual(values = bands, breaks = names(bands), name = NULL) +
+    coord_cartesian(ylim = c(-2, 3)) +
+    labs(x = "residue of the reference", y = "mlrsc")
+}
+
+msa_label <- sprintf("MSA model\nD2 = %.2f", msa$gof$D2)
+fit12_label <- sprintf("fit12\nD2 = %.2f", summary(fit12)$dev.expl)
+panel(msa_curve, msa_label, "#D55E00") / panel(fit12_values, fit12_label, "#CC79A7")
+```
+
+The dashed lines are the residues of the active site. The two panels have the
+same scale.
+
+The MSA model explains `r round(100 * msa$gof$D2)`% of the variation of the
+profile, and fit12 `r round(100 * summary(fit12)$dev.expl)`%. Both follow the
+loops around residues 13, 41 and 89, and the low values at the active site. The
+MSA model underestimates the peaks at residues 13 and 41, and both models
+underestimate the last residue, the most divergent.
+
+The MSA model predicts the profile from the structure of the reference and two
+numbers, `a1` and `a2`. fit12 has more freedom: the shapes of its two curves
+are fitted to the profile. With two parameters, the MSA model explains most of
+what fit12 explains.
+
+## With your own family
+
+```{r, eval = FALSE}
+# the profile, as in vignette("divpatterns")
+observed <- profile[!is.na(profile$mlrsc), c("resno", "mlrsc", "se")]
+
+# the reference's structure: one chain, not broken (section 2)
+reference_pdb <- bio3d::read.pdb("1abc_A.pdb")
+active_site <- c(57, 102, 195) # residue numbers of the reference
+
+enm <- penm::set_enm(reference_pdb, node = "ca", model = "ming_wall", d_max = 10.5,
+                     mut_model = "lfenm", mut_dl_sigma = 0.3, mut_sd_min = 2,
+                     alphabet_size = 10, ensemble = 1L)
+
+# the MSA model
+spm <- msamodel::generate_spm(enm, pdb_site_active = active_site)
+msa <- msamodel::fit_lrmsd_msa_site(spm, observed$resno, observed$mlrsc)
+
+# fit12
+observed$rmsf <- sqrt(penm::get_msf_site(enm))[match(observed$resno, penm::get_pdb_site(enm))]
+observed$dactive <- penm::get_dactive(enm, active_site)[match(observed$resno, penm::get_pdb_site(enm))]
+fit12 <- scam::scam(mlrsc ~ s(log(rmsf), bs = "mpi") + s(dactive, bs = "mpi"),
+                    data = observed, optimizer = c("efs", "bfgs"))
+```
+
+The residue numbers of the profile are those of the reference's file, and so are
+those of the ENM: the two are matched by number.

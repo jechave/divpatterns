@@ -11,8 +11,6 @@ GLmol (MIT or LGPL3), three.js (MIT) and jQuery (MIT).
 The full licence text, as distributed with 3Dmol.js 2.4.2, is in
 inst/viewer/3Dmol-LICENSE.
 
-The structures, in inst/extdata/fkbp, are models from the AlphaFold Protein
-Structure Database (https://alphafold.ebi.ac.uk), copyright DeepMind
-Technologies Limited, licensed under CC BY 4.0
-(https://creativecommons.org/licenses/by/4.0/). Only their backbone atoms were
-kept. See inst/extdata/fkbp/README.md.
+The structures, in inst/extdata/fkbp, are entries of the Protein Data Bank
+(https://www.rcsb.org), whose data are in the public domain (CC0 1.0). See
+inst/extdata/fkbp/README.md.

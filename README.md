@@ -29,6 +29,13 @@ the package, and explains each step:
 vignette("divpatterns")
 ```
 
+A second vignette fits two models to the profile, the MSA model (package
+[msamodel](https://github.com/jechave/msamodel)) and fit12, and compares them:
+
+``` r
+vignette("fitting", package = "divpatterns")
+```
+
 ## From the files to the profile
 
 You need a sequence alignment (FASTA), one structure file (PDB format, one
